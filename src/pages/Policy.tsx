@@ -61,7 +61,6 @@ function Calculator({ policy }: { policy: Policy }) {
   const [weDays, setWeDays] = useState(4);
   const [totalPct, setTotalPct] = useState(110);
   const [ecPct, setEcPct] = useState(75);
-  const [audit, setAudit] = useState(6);
   const [weekPct, setWeekPct] = useState(110);
   const [visits, setVisits] = useState(6);
 
@@ -72,18 +71,19 @@ function Calculator({ policy }: { policy: Policy }) {
     const pot = wd * wdDays + we * weDays;
     const monthMeetings = wdMeet * wdDays + weMeet * weDays;
     const combo = rules.targetCombos.some((c) => totalPct >= c.totalPct && ecPct >= c.ecPct);
-    const gateAudit = rules.auditMaxPct == null || audit < rules.auditMaxPct;
     const gateMin = rules.minMonthlyMeetings == null || monthMeetings >= rules.minMonthlyMeetings;
-    const unlocked = combo && gateAudit && gateMin;
-    const daily = unlocked ? pot : 0;
-    const weekly = (bestSlab(policy.weekly, weekPct)?.amount ?? 0) * 4;
-    const monthly = bestSlab(policy.monthly, totalPct)?.amount ?? 0;
-    const ec = visits * policy.ecPerVisit;
-    return { wd, we, pot, daily, unlocked, weekly, monthly, ec, total: daily + weekly + monthly + ec };
-  }, [policy, seg, wdMeet, wdDays, weMeet, weDays, totalPct, ecPct, audit, weekPct, visits]);
+    const unlocked = combo && gateMin;
+    const g = (n: number) => (unlocked ? n : 0);
+    const weeklyPot = (bestSlab(policy.weekly, weekPct)?.amount ?? 0) * 4;
+    const monthlyPot = bestSlab(policy.monthly, totalPct)?.amount ?? 0;
+    const ecPot = visits * policy.ecPerVisit;
+    const slabs = pot + weeklyPot + monthlyPot + ecPot;
+    const daily = g(pot), weekly = g(weeklyPot), monthly = g(monthlyPot), ec = g(ecPot);
+    return { wd, we, pot, slabs, daily, unlocked, weekly, monthly, ec, total: daily + weekly + monthly + ec };
+  }, [policy, seg, wdMeet, wdDays, weMeet, weDays, totalPct, ecPct, weekPct, visits]);
 
   const lines = [
-    { l: `Daily meetings ${out.unlocked ? '' : '(locked)'}`, v: out.daily, c: '#c6ff3d', sub: `${inr(out.wd)} × ${wdDays} weekdays + ${inr(out.we)} × ${weDays} weekend days` },
+    { l: 'Daily meetings', v: out.daily, c: '#c6ff3d', sub: `${inr(out.wd)} × ${wdDays} weekdays + ${inr(out.we)} × ${weDays} weekend days` },
     { l: 'Weekly target × 4 weeks', v: out.weekly, c: '#2dd4bf' },
     { l: 'Monthly target', v: out.monthly, c: '#8b5cf6' },
     { l: `EC visits × ${inr(policy.ecPerVisit)}`, v: out.ec, c: '#fbbf24' },
@@ -117,13 +117,12 @@ function Calculator({ policy }: { policy: Policy }) {
           <Slider label="EC target achieved" value={ecPct} min={0} max={150} step={5} suffix="%" onChange={setEcPct} />
           <Slider label="Typical weekly target achieved" value={weekPct} min={0} max={200} step={5} suffix="%" onChange={setWeekPct} />
           <Slider label="EC / office visits" value={visits} min={0} max={25} onChange={setVisits} />
-          {policy.segments[seg].auditMaxPct != null && <Slider label="Audit unqualifications" value={audit} min={0} max={30} suffix="%" onChange={setAudit} />}
         </div>
         <div className="rounded-3xl border border-white/10 bg-black/30 p-6">
           <div className="flex items-center gap-2 text-sm">
             {out.unlocked ? <LockOpen size={16} className="text-lime" aria-hidden /> : <Lock size={16} className="text-rose" aria-hidden />}
             <span className={out.unlocked ? 'text-lime' : 'text-rose'}>
-              Daily pot {inr(out.pot)} {out.unlocked ? 'unlocked' : 'locked: targets not met'}
+              {inr(out.slabs)} of slab money {out.unlocked ? 'unlocked' : 'locked: targets not met'}
             </span>
           </div>
           <ul className="mt-5 space-y-4">
@@ -155,10 +154,12 @@ export function PolicyPage({ policy }: { policy: Policy }) {
   const hqWeekendSum = policy.segments.HQ.weekend.reduce((a, x) => a + x.amount, 0);
   const terms = [
     { l: 'Daily meetings', c: '#c6ff3d', note: 'if unlocked' },
-    { l: 'Weekly target', c: '#2dd4bf' },
-    { l: 'Monthly target', c: '#8b5cf6' },
-    { l: 'EC visits', c: '#fbbf24' },
+    { l: 'Weekly target', c: '#2dd4bf', note: 'if unlocked' },
+    { l: 'Monthly target', c: '#8b5cf6', note: 'if unlocked' },
+    { l: 'EC visits', c: '#fbbf24', note: 'if unlocked' },
+    { l: 'Bonus', c: '#38bdf8', note: 'from data' },
     { l: 'Manager bonus', c: '#f472d0', note: 'managers' },
+    { l: 'Arrears', c: '#fb7185', note: 'from data' },
   ];
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-10 sm:px-6">
@@ -212,11 +213,10 @@ export function PolicyPage({ policy }: { policy: Policy }) {
                 </Rule>
               ))}
             </ul>
-            {(s.auditMaxPct != null || s.minMonthlyMeetings != null) && (
+            {s.minMonthlyMeetings != null && (
               <>
                 <p className="mt-4 text-[11px] font-semibold uppercase tracking-widest text-faint">And always</p>
                 <ul className="mt-2 space-y-2">
-                  {s.auditMaxPct != null && <Rule icon={<Check size={16} className="text-amber" />}>Audit unqualifications <strong>under {s.auditMaxPct}%</strong></Rule>}
                   {s.minMonthlyMeetings != null && <Rule icon={<Check size={16} className="text-amber" />}>At least <strong>{s.minMonthlyMeetings} meetings</strong> in the month (mandatory)</Rule>}
                 </ul>
               </>
@@ -260,13 +260,9 @@ export function PolicyPage({ policy }: { policy: Policy }) {
           {[
             `Each day pays one slab: the highest one reached (${hqTop ? `${hqTop.threshold} weekend meetings for HQ pays ${inr(hqTop.amount)}, not ${inr(hqWeekendSum)}` : 'never the steps added together'}).`,
             'Weekdays are Monday to Friday; Saturday and Sunday use the weekend slabs.',
-            `${policy.segments.HQ.title}: ${policy.segments.HQ.targetCombos.length > 1 ? 'either target route' : 'the target route'} unlocks the daily-meeting money for the whole month.`,
-            `${policy.segments.LQ.title}: ${[
-              'the target route',
-              policy.segments.LQ.auditMaxPct != null && `audit unqualifications under ${policy.segments.LQ.auditMaxPct}%`,
-              policy.segments.LQ.minMonthlyMeetings != null && `at least ${policy.segments.LQ.minMonthlyMeetings} meetings`,
-            ].filter(Boolean).join(', ')} must all be met.`,
-            'The daily-meeting money is paid only if unlocked; weekly, monthly, EC-visit and manager bonuses are paid on their own.',
+            `${policy.segments.HQ.title}: ${policy.segments.HQ.targetCombos.length > 1 ? 'either target route' : 'the target route'} unlocks the month's incentive.`,
+            `${policy.segments.LQ.title}: the target route${policy.segments.LQ.minMonthlyMeetings != null ? ` and at least ${policy.segments.LQ.minMonthlyMeetings} meetings` : ''} unlock the month's incentive. The audit line is not applied.`,
+            'Daily, weekly, monthly and EC-visit money is paid only when the month is unlocked, as in the Nov final sheet. Bonus, manager incentive and arrears are paid on their own.',
             'Total target is meetings. If Metabase gives no "achieved" figure, meetings are counted from the daily data.',
             'A weekly target belongs to the month its week starts in, unless the data says otherwise.',
             `Managers are measured on all IS under them (direct and through other managers) and need ${policy.manager[0]?.op === '>' ? 'strictly more than' : 'at least'} ${policy.manager[0]?.threshold ?? 100}%.`,

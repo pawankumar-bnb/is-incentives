@@ -1,7 +1,7 @@
 // The incentive engine: turns the six data tables into a per-person, per-month
 // payout with every step shown. Pure functions only, so it is easy to test.
 
-import { get, num, pct, type Table } from './csv';
+import { get, num, type Table } from './csv';
 import {
   addDays, isWeekend, monthDays, monthIndex, parseDate, parseMonth, ymOf,
   type Ym, type Ymd,
@@ -19,15 +19,23 @@ export interface Person {
   managerName: string;
   managerEmail: string;
   segment: SegmentKey | null;
+  /** The type exactly as the data writes it (HQ, LQ, Inc …). */
+  segmentLabel: string;
 }
 
 export interface MonthlyRow {
   segment: SegmentKey | null;
+  segmentLabel: string;
   totalTarget: number | null;
   totalAchieved: number | null;
   ecTarget: number | null;
   ecAchieved: number | null;
-  auditPct: number | null;
+  /** Paid on top of the policy (contests, spot awards). */
+  bonus: number | null;
+  /** Owed from earlier months. */
+  arrears: number | null;
+  /** When set, replaces the computed manager bonus. */
+  managerIncentive: number | null;
 }
 
 export interface WeeklyRow {
@@ -94,6 +102,7 @@ export function buildStore(policy: Policy, t: Tables, today: Ymd): Store {
       managerName: get(r, 'managerName'),
       managerEmail: lc(get(r, 'managerEmail')),
       segment: parseSegment(get(r, 'segment')),
+      segmentLabel: get(r, 'segment'),
     });
     rosterByMonth.set(ym, list);
   }
@@ -172,19 +181,28 @@ export function buildStore(policy: Policy, t: Tables, today: Ymd): Store {
   const ecVisits = daily(t.ecVisits, 'ecVisits');
 
   const monthly = new Map<string, MonthlyRow>();
+  const oddTypes = new Map<string, number>();
   for (const r of t.monthly.rows) {
     const id = resolveId(r);
     const ym = parseMonth(get(r, 'month'), today);
     if (!id || !ym) continue;
     dataMonths.add(ym);
+    const label = get(r, 'segment');
+    if (label && !parseSegment(label)) oddTypes.set(label, (oddTypes.get(label) ?? 0) + 1);
     monthly.set(`${ym}|${id}`, {
-      segment: parseSegment(get(r, 'segment')),
+      segment: parseSegment(label),
+      segmentLabel: label,
       totalTarget: num(get(r, 'totalTarget')),
       totalAchieved: num(get(r, 'totalAchieved')),
       ecTarget: num(get(r, 'ecTarget')),
       ecAchieved: num(get(r, 'ecAchieved')),
-      auditPct: pct(get(r, 'auditPct')),
+      bonus: num(get(r, 'bonus')),
+      arrears: num(get(r, 'arrears')),
+      managerIncentive: num(get(r, 'managerIncentive')),
     });
+  }
+  for (const [label, n] of oddTypes) {
+    warnings.push(`Type "${label}" (${n} row${n > 1 ? 's' : ''}) is neither HQ nor LQ, so the HQ slabs are used for it.`);
   }
 
   const weekly = new Map<string, WeeklyRow[]>();
@@ -300,6 +318,7 @@ export interface ManagerResult {
   slab: Slab | null;
   amount: number;
   source: 'own-row' | 'team-rollup';
+  overridden: boolean;
   members: { person: Person; target: number | null; achieved: number | null; pct: number | null }[];
 }
 
@@ -315,6 +334,10 @@ export interface Result {
   isManager: boolean;
   segment: SegmentKey;
   segmentAssumed: boolean;
+  /** Type as written in the data, or '' when none was given. */
+  segmentLabel: string;
+  /** Has any meetings, targets, weekly rows or visits this month. */
+  hasISData: boolean;
   days: DayResult[];
   meetingsInMonth: number | null;
   dailyPotential: number;
@@ -326,17 +349,25 @@ export interface Result {
   ecTarget: number | null;
   ecAchieved: number | null;
   ecPct: number | null;
-  auditPct: number | null;
   monthlySlab: Slab | null;
   monthlyNext: Slab | null;
+  /** Earned amounts are paid only when the unlock is met; potentials are what the slabs give. */
+  monthlyPotential: number;
   monthlyAmount: number;
   weeks: WeekResult[];
+  weeklyPotential: number;
   weeklyAmount: number;
   ecVisits: number | null;
+  ecPotential: number;
   ecAmount: number;
+  bonus: number;
+  arrears: number;
   manager: ManagerResult | null;
   total: number;
+  /** Slab money waiting on the unlock (pending) … */
   atStake: number;
+  /** … or lost to it (not met). */
+  locked: number;
   nudges: Nudge[];
   awaiting: { meetings: boolean; targets: boolean; weekly: boolean; ecVisits: boolean; any: boolean; all: boolean };
 }
@@ -388,9 +419,8 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
   const ecAchieved = mRow?.ecAchieved ?? ecVisitsSum;
   const totalPct = ratio(totalAchieved, totalTarget);
   const ecPct = ratio(ecAchieved, ecTarget);
-  const auditPct = mRow?.auditPct ?? null;
 
-  // ── Eligibility for the daily incentive ──
+  // ── Unlock: the month's targets gate daily, weekly, monthly and EC money ──
   const checks: Check[] = rules.targetCombos.map((c, i) => {
     const met: Tri = totalPct == null || ecPct == null ? null : totalPct >= c.totalPct && ecPct >= c.ecPct;
     return {
@@ -401,15 +431,6 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
       detail: met == null ? 'Waiting for targets' : `You: ${Math.floor(totalPct!)}% total · ${Math.floor(ecPct!)}% EC`,
     };
   });
-  if (rules.auditMaxPct != null) {
-    checks.push({
-      id: 'audit',
-      kind: 'gate',
-      label: `Audit unqualifications under ${rules.auditMaxPct}%`,
-      met: auditPct == null ? null : auditPct < rules.auditMaxPct,
-      detail: auditPct == null ? 'Waiting for audit data' : `You: ${auditPct.toFixed(1)}%`,
-    });
-  }
   if (rules.minMonthlyMeetings != null) {
     const n = totalAchieved;
     checks.push({
@@ -425,12 +446,14 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
   const comboState: Tri = combos.some((c) => c.met === true) ? true : combos.every((c) => c.met === false) ? false : null;
   const gateState: Tri = gates.some((g) => g.met === false) ? false : gates.every((g) => g.met === true) ? true : null;
   const state = comboState === false || gateState === false ? 'not_met' : comboState === true && gateState !== null ? 'met' : 'pending';
-  const dailyEarned = state === 'met' ? dailyPotential : 0;
+  const paid = state === 'met';
+  const dailyEarned = paid ? dailyPotential : 0;
 
   // ── Monthly target slab ──
   const monthlySlab = bestSlab(policy.monthly, totalPct);
   const monthlyNext = nextSlab(policy.monthly, totalPct);
-  const monthlyAmount = monthlySlab?.amount ?? 0;
+  const monthlyPotential = monthlySlab?.amount ?? 0;
+  const monthlyAmount = paid ? monthlyPotential : 0;
 
   // ── Weekly target slabs ──
   const weeks: WeekResult[] = (store.weekly.get(person.empId) ?? [])
@@ -442,16 +465,22 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
       const slab = bestSlab(policy.weekly, p);
       return { weekStart: w.weekStart, weekEnd, target: w.target, achieved, pct: p, slab, amount: slab?.amount ?? 0, next: nextSlab(policy.weekly, p) };
     });
-  const weeklyAmount = weeks.reduce((s, w) => s + w.amount, 0);
+  const weeklyPotential = weeks.reduce((s, w) => s + w.amount, 0);
+  const weeklyAmount = paid ? weeklyPotential : 0;
 
   // ── EC / office visits ──
   const ecVisits = ecVisitsSum != null && ecVisitsSum > 0 ? ecVisitsSum : mRow?.ecAchieved ?? ecVisitsSum;
-  const ecAmount = (ecVisits ?? 0) * policy.ecPerVisit;
+  const ecPotential = (ecVisits ?? 0) * policy.ecPerVisit;
+  const ecAmount = paid ? ecPotential : 0;
+
+  // ── Outside the slabs: bonus and arrears come straight from the data ──
+  const bonus = mRow?.bonus ?? 0;
+  const arrears = mRow?.arrears ?? 0;
 
   // ── Manager bonus ──
   const { direct, all } = reportsOf(people, person.empId);
   let manager: ManagerResult | null = null;
-  if (direct.length) {
+  if (direct.length || mRow?.managerIncentive != null) {
     const members = all.map((m) => {
       const r = store.monthly.get(`${ym}|${m.empId}`);
       const tgt = r?.totalTarget ?? null;
@@ -466,6 +495,7 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
     const achieved = ownRow ? totalAchieved : withTarget.length ? withTarget.reduce((s, m) => s + (m.achieved ?? 0), 0) : null;
     const p = ratio(achieved, target);
     const slab = bestSlab(policy.manager, p);
+    const override = mRow?.managerIncentive ?? null;
     manager = {
       teamSize: all.length,
       directSize: direct.length,
@@ -473,14 +503,18 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
       achieved,
       pct: p,
       slab,
-      amount: slab?.amount ?? 0,
+      amount: override ?? slab?.amount ?? 0,
       source: ownRow ? 'own-row' : 'team-rollup',
+      overridden: override != null,
       members: members.sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1)),
     };
   }
 
-  const total = dailyEarned + monthlyAmount + weeklyAmount + ecAmount + (manager?.amount ?? 0);
-  const atStake = state === 'pending' ? dailyPotential : 0;
+  const total = dailyEarned + weeklyAmount + monthlyAmount + ecAmount + bonus + arrears + (manager?.amount ?? 0);
+  const slabMoney = dailyPotential + weeklyPotential + monthlyPotential + ecPotential;
+  const atStake = state === 'pending' ? slabMoney : 0;
+  const locked = state === 'not_met' ? slabMoney : 0;
+  const hasISData = (meetingsInMonth ?? 0) > 0 || totalTarget != null || weeks.length > 0 || (ecVisits ?? 0) > 0;
 
   // ── What to do next (current month only) ──
   const nudges: Nudge[] = [];
@@ -506,13 +540,13 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
       const need = countFor(monthlyNext, totalTarget) - totalAchieved;
       if (need > 0) nudges.push({ text: `${need} more meeting${need > 1 ? 's' : ''} this month reaches ${monthlyNext.threshold}% of target: ₹${monthlyNext.amount.toLocaleString('en-IN')} monthly slab`, gain: monthlyNext.amount - monthlyAmount });
     }
-    if (state === 'pending' && dailyPotential > 0) {
+    if (state !== 'met' && slabMoney > 0) {
       const c = rules.targetCombos[0];
       if (c && totalTarget && ecTarget && totalAchieved != null && ecAchieved != null) {
         const needT = Math.max(0, Math.ceil((c.totalPct / 100) * totalTarget - totalAchieved));
         const needE = Math.max(0, Math.ceil((c.ecPct / 100) * ecTarget - ecAchieved));
         const parts = [needT && `${needT} meetings`, needE && `${needE} EC visits`].filter(Boolean).join(' and ');
-        if (parts) nudges.push({ text: `${parts} more unlocks your ₹${dailyPotential.toLocaleString('en-IN')} daily-meeting pot`, gain: dailyPotential });
+        if (parts) nudges.push({ text: `${parts} more unlocks ₹${slabMoney.toLocaleString('en-IN')} of slab money`, gain: slabMoney });
       }
     }
     const thisWeek = weeks.find((w) => w.weekStart <= today && today <= w.weekEnd);
@@ -536,14 +570,16 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
 
   return {
     person, ym, isCurrent, isManager: !!manager, segment, segmentAssumed: segRaw == null,
+    segmentLabel: mRow?.segmentLabel || person.segmentLabel, hasISData,
     days, meetingsInMonth, dailyPotential, dailyEarned,
     eligibility: { state, checks },
-    totalTarget, totalAchieved, totalPct, ecTarget, ecAchieved, ecPct, auditPct,
-    monthlySlab, monthlyNext, monthlyAmount,
-    weeks, weeklyAmount,
-    ecVisits, ecAmount,
+    totalTarget, totalAchieved, totalPct, ecTarget, ecAchieved, ecPct,
+    monthlySlab, monthlyNext, monthlyPotential, monthlyAmount,
+    weeks, weeklyPotential, weeklyAmount,
+    ecVisits, ecPotential, ecAmount,
+    bonus, arrears,
     manager,
-    total, atStake, nudges, awaiting,
+    total, atStake, locked, nudges, awaiting,
   };
 }
 

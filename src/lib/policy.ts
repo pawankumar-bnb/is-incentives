@@ -23,10 +23,8 @@ export interface SegmentRules {
   title: string;
   weekday: Slab[];
   weekend: Slab[];
-  /** Any one of these unlocks the daily incentive (they are alternatives). */
+  /** Any one of these unlocks the month's incentives (they are alternatives). */
   targetCombos: TargetCombo[];
-  /** Gate: audit unqualifications must be strictly under this percent. */
-  auditMaxPct: number | null;
   /** Gate: at least this many meetings in the month. */
   minMonthlyMeetings: number | null;
   conditionNotes: string[];
@@ -59,7 +57,6 @@ export const DEFAULT_POLICY: Policy = {
         { totalPct: 100, ecPct: 70, label: 'Achieve 100% total target AND 70% EC target' },
         { totalPct: 125, ecPct: 35, label: 'Achieve 125% total target AND 35% EC target' },
       ],
-      auditMaxPct: null,
       minMonthlyMeetings: null,
       conditionNotes: [],
     },
@@ -69,7 +66,6 @@ export const DEFAULT_POLICY: Policy = {
       weekday: [slab('>=', 1, 200, '1 meeting on a weekday'), slab('>=', 2, 500, '>= 2 meetings on a weekday')],
       weekend: [slab('>=', 2, 500, '>= 2 meetings on a Saturday / Sunday'), slab('>=', 4, 1000, '>= 4 meetings on a Saturday / Sunday')],
       targetCombos: [{ totalPct: 100, ecPct: 70, label: 'Achieve 100% and above total target AND 70% EC target' }],
-      auditMaxPct: 10,
       minMonthlyMeetings: 5,
       conditionNotes: [],
     },
@@ -104,7 +100,7 @@ function sectionOf(text: string): Section | 'skip' {
 }
 
 function emptySegment(key: SegmentKey, title: string): SegmentRules {
-  return { key, title, weekday: [], weekend: [], targetCombos: [], auditMaxPct: null, minMonthlyMeetings: null, conditionNotes: [] };
+  return { key, title, weekday: [], weekend: [], targetCombos: [], minMonthlyMeetings: null, conditionNotes: [] };
 }
 
 function readCondition(seg: SegmentRules, text: string) {
@@ -116,11 +112,8 @@ function readCondition(seg: SegmentRules, text: string) {
     seg.targetCombos.push({ totalPct: Number(total[1]), ecPct: Number(ec[1]), label: t });
     return;
   }
-  const audit = t.match(/audit[^%]*?(\d+(?:\.\d+)?)\s*%/i);
-  if (audit) {
-    seg.auditMaxPct = Number(audit[1]);
-    return;
-  }
+  // The audit-unqualification line is not applied (confirmed not required, Dec 2026).
+  if (/audit/i.test(t)) return;
   const minMeet = t.match(/at\s*least\s*(\d+)\s*meetings?/i);
   if (minMeet) {
     seg.minMonthlyMeetings = Number(minMeet[1]);

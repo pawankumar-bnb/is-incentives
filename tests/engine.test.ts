@@ -22,8 +22,8 @@ test('policy sheet parses to the Nov 26 rules', () => {
     manager: p.manager.map((s) => [s.op, s.threshold, s.amount]),
     hqCombos: p.segments.HQ.targetCombos.map((c) => [c.totalPct, c.ecPct]),
     lqCombos: p.segments.LQ.targetCombos.map((c) => [c.totalPct, c.ecPct]),
-    lqGates: [p.segments.LQ.auditMaxPct, p.segments.LQ.minMonthlyMeetings],
-    hqGates: [p.segments.HQ.auditMaxPct, p.segments.HQ.minMonthlyMeetings],
+    lqGates: [p.segments.LQ.minMonthlyMeetings],
+    hqGates: [p.segments.HQ.minMonthlyMeetings],
   });
   assert.deepEqual(strip(policy), strip(DEFAULT_POLICY));
   assert.equal(policy.manager[0].op, '>');
@@ -106,10 +106,13 @@ test('HQ: second route (125% total + 35% EC) also unlocks; neither route → loc
   assert.equal(run(50, 4).eligibility.state, 'met'); // 125% + 40%
   assert.equal(run(48, 4).eligibility.state, 'not_met'); // 120% + 40%
   assert.equal(run(48, 4).dailyEarned, 0);
-  assert.equal(run(48, 4).monthlyAmount, 3000, 'monthly slab is paid even when the daily pot is locked');
+  assert.equal(run(48, 4).monthlyPotential, 3000);
+  assert.equal(run(48, 4).monthlyAmount, 0, 'locked month pays no slab money (Nov final sheet)');
+  assert.equal(run(48, 4).locked, 500 + 3000 + 4 * 350); // daily + monthly + EC visits
+  assert.equal(run(48, 4).total, 0);
 });
 
-test('LQ: audit gate and 5-meeting minimum', () => {
+test('LQ: 5-meeting minimum; the audit line is not applied', () => {
   const run = (audit: string, meetings: string) => {
     const s = storeWith(`Date,Emp ID,Meetings\n${meetings}`, `Month,Emp ID,Segment,Total Target,EC Target,EC Achieved,Audit Unqualified %\n2026-11,1184,LQ,4,10,8,${audit}`);
     const people = rosterFor(s, '2026-11').people;
@@ -120,10 +123,10 @@ test('LQ: audit gate and 5-meeting minimum', () => {
   assert.equal(ok.segment, 'LQ');
   assert.equal(ok.eligibility.state, 'met');
   assert.equal(ok.dailyEarned, 200 + 500 + 500); // weekday 1, weekday 2, Saturday 2
-  assert.equal(run('10', five).eligibility.state, 'not_met', 'must be under 10%, not equal');
-  assert.equal(run('0.08', five).eligibility.state, 'met', '0.08 read as 8%');
+  assert.equal(run('40', five).eligibility.state, 'met', 'audit % is ignored');
+  assert.equal(run('', five).eligibility.state, 'met', 'no audit data needed');
+  assert.ok(!ok.eligibility.checks.some((c) => /audit/i.test(c.label)));
   assert.equal(run('8', '2026-11-09,1184,4').eligibility.state, 'not_met', 'fewer than 5 meetings');
-  assert.equal(run('', five).eligibility.state, 'pending', 'no audit data yet');
 });
 
 test('manager bonus: team rolled up from their IS, strictly above 100%', () => {

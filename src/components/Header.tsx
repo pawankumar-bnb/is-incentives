@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { BookOpenText, Database, FlaskConical, RefreshCw, Search, Trophy, UserRound, Zap } from 'lucide-react';
+import { BookOpenText, Database, FileDown, FlaskConical, RefreshCw, Search, Trophy, UserRound, Zap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Ym } from '../lib/dates';
 import type { Page } from '../lib/route';
@@ -9,6 +9,7 @@ const NAV: { page: Page; label: string; icon: typeof Trophy }[] = [
   { page: 'me', label: 'My incentive', icon: UserRound },
   { page: 'board', label: 'Leaderboard', icon: Trophy },
   { page: 'policy', label: 'Policy & maths', icon: BookOpenText },
+  { page: 'export', label: 'Export', icon: FileDown },
   { page: 'data', label: 'Data', icon: Database },
 ];
 

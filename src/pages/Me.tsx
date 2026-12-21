@@ -15,16 +15,28 @@ const PARTS = [
   { key: 'weekly', label: 'Weekly target', color: '#2dd4bf' },
   { key: 'monthly', label: 'Monthly target', color: '#8b5cf6' },
   { key: 'ec', label: 'EC visits', color: '#fbbf24' },
+  { key: 'bonus', label: 'Bonus', color: '#38bdf8' },
   { key: 'manager', label: 'Manager bonus', color: '#f472d0' },
+  { key: 'arrears', label: 'Arrears', color: '#fb7185' },
 ] as const;
+
+function GatedNote({ r, potential, earned }: { r: Result; potential: number; earned: number }) {
+  if (potential <= earned) return null;
+  return (
+    <span className={`inline-flex items-center gap-1 text-[11px] ${r.eligibility.state === 'not_met' ? 'text-rose' : 'text-amber'}`}>
+      <Lock size={10} aria-hidden /> {inr(potential)} {r.eligibility.state === 'pending' ? 'pending' : 'locked'}
+    </span>
+  );
+}
 
 function TotalCard({ r, policy }: { r: Result; policy: Policy }) {
   const reduce = useReducedMotion();
   const fired = useRef('');
   const values: Record<string, number> = {
-    daily: r.dailyEarned, weekly: r.weeklyAmount, monthly: r.monthlyAmount, ec: r.ecAmount, manager: r.manager?.amount ?? 0,
+    daily: r.dailyEarned, weekly: r.weeklyAmount, monthly: r.monthlyAmount, ec: r.ecAmount, bonus: r.bonus, manager: r.manager?.amount ?? 0, arrears: r.arrears,
   };
-  const parts = PARTS.filter((p) => p.key !== 'manager' || r.manager);
+  const potentials: Record<string, number> = { daily: r.dailyPotential, weekly: r.weeklyPotential, monthly: r.monthlyPotential, ec: r.ecPotential };
+  const parts = PARTS.filter((p) => (p.key === 'manager' ? !!r.manager : p.key === 'bonus' || p.key === 'arrears' ? values[p.key] !== 0 : true));
   const key = `${r.person.empId}|${r.ym}|${r.total}`;
 
   useEffect(() => {
@@ -76,6 +88,11 @@ function TotalCard({ r, policy }: { r: Result; policy: Policy }) {
               <Lock size={14} aria-hidden /> +{inr(r.atStake)} waiting to unlock
             </motion.span>
           )}
+          {r.locked > 0 && (
+            <motion.span initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 1.2 }} className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-rose/30 bg-rose/10 px-3 py-1.5 text-sm font-semibold text-rose">
+              <Lock size={14} aria-hidden /> {inr(r.locked)} locked: targets not hit
+            </motion.span>
+          )}
         </div>
         {r.awaiting.all && <p className="mt-3 max-w-lg text-sm text-muted">Nothing to add up yet: meetings, targets and visits will flow in from Metabase. The breakdown below shows exactly how they'll be counted.</p>}
 
@@ -95,7 +112,7 @@ function TotalCard({ r, policy }: { r: Result; policy: Policy }) {
             );
           })}
         </div>
-        <ul className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
+        <ul className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">
           {parts.map((p, i) => (
             <motion.li key={p.key} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 + i * 0.08 }}>
               <span className="flex items-center gap-2 text-xs text-muted">
@@ -103,9 +120,7 @@ function TotalCard({ r, policy }: { r: Result; policy: Policy }) {
                 {p.label}
               </span>
               <Counter value={values[p.key]} className="mt-0.5 block text-lg font-semibold text-ink" />
-              {p.key === 'daily' && r.eligibility.state !== 'met' && r.dailyPotential > 0 && (
-                <span className="text-[11px] text-faint">{inr(r.dailyPotential)} {r.eligibility.state === 'pending' ? 'pending' : 'locked'}</span>
-              )}
+              {p.key in potentials && <GatedNote r={r} potential={potentials[p.key]} earned={values[p.key]} />}
             </motion.li>
           ))}
         </ul>
@@ -130,7 +145,7 @@ function GateCard({ r, policy }: { r: Result; policy: Policy }) {
     <Card className="p-6" delay={0.08} aria-label="Daily incentive eligibility">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <Eyebrow>Daily-meeting unlock</Eyebrow>
+          <Eyebrow>Incentive unlock</Eyebrow>
           <h2 className={`mt-2 font-display text-xl font-bold ${tone}`}>
             {open ? 'Unlocked' : state === 'not_met' ? 'Locked this month' : 'Pending'}
           </h2>
@@ -146,7 +161,7 @@ function GateCard({ r, policy }: { r: Result; policy: Policy }) {
         </motion.div>
       </div>
       <p className="mt-3 text-sm text-muted">
-        Daily meeting money ({policy.segments[r.segment].title}) is paid only when the month's targets are hit.
+        Daily, weekly, monthly and EC money ({policy.segments[r.segment].title}) is paid only when the month's targets are hit. Bonus and arrears are paid either way.
       </p>
       <p className="mt-5 text-[11px] font-semibold uppercase tracking-widest text-faint">Hit any one</p>
       <ul className="mt-2 space-y-2">
@@ -283,6 +298,7 @@ function MonthlyCard({ r, policy }: { r: Result; policy: Policy }) {
           );
         })}
       </ul>
+      <div className="mt-3"><GatedNote r={r} potential={r.monthlyPotential} earned={r.monthlyAmount} /></div>
       {r.totalTarget == null && <Awaiting what="Monthly targets" compact className="mt-4" />}
     </Card>
   );
@@ -296,8 +312,9 @@ function WeeklyCard({ r, policy }: { r: Result; policy: Policy }) {
         <div>
           <Eyebrow>Weekly target bonus</Eyebrow>
           <h2 className="mt-2 font-display text-xl font-bold">
-            {r.weeks.length ? <><Counter value={r.weeklyAmount} className="text-teal" /> from {r.weeks.length} week{r.weeks.length > 1 ? 's' : ''}</> : 'Week by week'}
+            {r.weeks.length ? <><Counter value={r.weeklyPotential} className="text-teal" /> from {r.weeks.length} week{r.weeks.length > 1 ? 's' : ''}</> : 'Week by week'}
           </h2>
+          <GatedNote r={r} potential={r.weeklyPotential} earned={r.weeklyAmount} />
         </div>
         <div className="flex flex-wrap gap-2">
           {policy.weekly.map((s) => <Chip key={s.threshold} tone="sky">{s.threshold}% → {inr(s.amount)}</Chip>)}
@@ -355,7 +372,8 @@ function EcCard({ r, policy }: { r: Result; policy: Policy }) {
             <Counter value={visits} format={(n) => String(Math.round(n))} className="font-display text-5xl font-bold text-ink" />
             <span className="text-muted">visits × {inr(policy.ecPerVisit)}</span>
           </div>
-          <Counter value={r.ecAmount} className="mt-1 block font-display text-3xl font-bold text-amber" />
+          <Counter value={r.ecPotential} className="mt-1 block font-display text-3xl font-bold text-amber" />
+          <GatedNote r={r} potential={r.ecPotential} earned={r.ecAmount} />
           <div className="mt-5">
             <div className="mb-1.5 flex justify-between text-xs text-muted">
               <span>EC target</span>
@@ -400,7 +418,7 @@ function ManagerCard({ r, policy, onPick }: { r: Result; policy: Policy; onPick:
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-display text-xl font-bold">Your team · {m.teamSize}</h2>
-            <span className="text-xs text-muted">{m.source === 'own-row' ? 'Team target from your own Metabase row' : 'Rolled up from your IS (direct and indirect)'}</span>
+            <span className="text-xs text-muted">{m.overridden ? 'Amount set in the Metabase data' : m.source === 'own-row' ? 'Team target from your own Metabase row' : 'Rolled up from your IS (direct and indirect)'}</span>
           </div>
           {m.pct == null && <Awaiting what="Team targets" compact className="mt-4" />}
           <ul className="mt-4 grid gap-2 sm:grid-cols-2">

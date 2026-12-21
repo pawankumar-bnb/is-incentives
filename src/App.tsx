@@ -12,6 +12,7 @@ import { buildStore, compute, monthOptions, reportsOf, rosterFor, type Person } 
 import { DEFAULT_POLICY, parsePolicy } from './lib/policy';
 import { useRoute, type Page } from './lib/route';
 import { DataPage } from './pages/DataPage';
+import { ExportPage } from './pages/Export';
 import { Home } from './pages/Home';
 import { Leaderboard } from './pages/Leaderboard';
 import { Me } from './pages/Me';
@@ -186,6 +187,7 @@ export default function App() {
               )}
               {route.page === 'board' && <Leaderboard results={results} month={month} onPick={pick} awaiting={awaitingAll} />}
               {route.page === 'policy' && <PolicyPage policy={policy} />}
+              {route.page === 'export' && <ExportPage results={results} month={month} current={current} demo={demo} awaiting={awaitingAll} onPick={pick} />}
               {route.page === 'data' && <DataPage statuses={data.statuses} meta={data.meta} loadedAt={data.loadedAt} warnings={[...policy.warnings, ...store.warnings]} demo={demo} />}
             </motion.div>
           </AnimatePresence>

@@ -8,18 +8,25 @@ Live site: https://pawankumar-bnb.github.io/is-incentives/
 
 The rules are read from `public/data/policy.csv` (the "IS Rolling Incentives" policy sheet, same layout). Change a number in the sheet and the site follows; no code change.
 
-**Month total = daily meetings (if unlocked) + weekly target + monthly target + EC visits + manager bonus**
+**Month total = (daily meetings + weekly target + monthly target + EC visits, if unlocked) + bonus + manager incentive + arrears**
 
 | Part | Rule (Nov '26 policy) |
 |---|---|
 | Daily meetings, HQ IS | Weekday: 2 → ₹200, 3+ → ₹500. Sat/Sun: 3+ → ₹500, 5+ → ₹1,000 |
 | Daily meetings, LQ / CP IS | Weekday: 1 → ₹200, 2+ → ₹500. Sat/Sun: 2+ → ₹500, 4+ → ₹1,000 |
 | Unlock, HQ | 100% total target + 70% EC target, **or** 125% total + 35% EC |
-| Unlock, LQ / CP | 100% total + 70% EC, **and** audit unqualifications under 10%, **and** at least 5 meetings in the month |
+| Unlock, LQ / CP | 100% total + 70% EC, **and** at least 5 meetings in the month (the audit line is not applied) |
 | Weekly target | 100% → ₹1,500, 125% → ₹3,000, 150% → ₹5,000 (per week) |
 | Monthly target | 100% → ₹3,000, 125% → ₹5,000, 150% → ₹10,000 |
 | EC / office visit | ₹350 per visit |
-| IS managers | Team above 100% of monthly target → ₹10,000 |
+| IS managers | Team above 100% of monthly target → ₹10,000 (a Manager Incentive figure in the data replaces this) |
+| Bonus, arrears | Taken as given from the monthly data |
+
+The unlock gates daily, weekly, monthly and EC money together, as the Nov '26 final sheet does (under the unlock, those four show "-").
+
+## Export
+
+**Export** in the header builds the month's *Final Amount Sheet*, one row per person, with the same 15 columns and number style as the Nov '26 sheet (EMP Code … Total Incentives, then a Grand Total Amount row). Download it as CSV, or copy it and paste into Google Sheets. Pick any month from the month dropdown; the current month exports month-to-date. `tests/export.test.ts` rebuilds five Nov '26 rows from raw data and checks them cell for cell.
 
 Every ladder pays the highest step reached, never the steps added together. The full list of how ambiguous points are read is on the site under **Policy & maths → How the sheet is read**, and the engine is covered by tests in `tests/engine.test.ts`.
 
@@ -32,7 +39,7 @@ Six datasets, all listed in `public/data/sources.json`:
 | `policy` | `policy.csv` | Policy sheet layout |
 | `team` | `team.csv` | Month, Emp ID, Emp Name, Emp Email, IS City, Manager Name, Manager Email, Manager Emp ID, Segment *(optional, HQ / LQ)* |
 | `meetings` | `meetings.csv` | Date, Emp ID, Meetings *(or one row per meeting)* |
-| `monthly` | `monthly_targets.csv` | Month, Emp ID, Segment, Total Target, Total Achieved*, EC Target, EC Achieved*, Audit Unqualified % |
+| `monthly` | `monthly_targets.csv` | Month, Emp ID, Type, Total Target, Total Achieved*, EC Target, EC Achieved*, Bonus Incentive*, Manager Incentive*, Arrears* |
 | `weekly` | `weekly_targets.csv` | Week Start, Emp ID, Weekly Target, Weekly Achieved* |
 | `ecVisits` | `ec_visits.csv` | Date, Emp ID, EC Visits *(or one row per visit)* |
 

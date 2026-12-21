@@ -55,7 +55,8 @@ export function demoTables(people: Person[], months: Ym[], today: Ymd) {
       }
       const target = seg === 'HQ' ? 42 : 26;
       const ecTarget = seg === 'HQ' ? 8 : 5;
-      monthly.push([ym, p.empId, seg, target, '', ecTarget, '', (r() * 14).toFixed(1)]);
+      const bonus = r() < 0.25 ? [800, 1500, 2100, 2700][Math.floor(r() * 4)] : '';
+      monthly.push([ym, p.empId, seg, target, '', ecTarget, '', bonus, '', '']);
 
       // One weekly target per Monday in the month (achieved is counted from meetings).
       for (const d of monthDays(ym)) {
@@ -67,7 +68,7 @@ export function demoTables(people: Person[], months: Ym[], today: Ymd) {
 
   return {
     meetings: table(['Date', 'Emp ID', 'Meetings'], meetings),
-    monthly: table(['Month', 'Emp ID', 'Segment', 'Total Target', 'Total Achieved', 'EC Target', 'EC Achieved', 'Audit Unqualified %'], monthly),
+    monthly: table(['Month', 'Emp ID', 'Type', 'Total Target', 'Total Achieved', 'EC Target', 'EC Achieved', 'Bonus Incentive', 'Manager Incentive', 'Arrears'], monthly),
     weekly: table(['Week Start', 'Emp ID', 'Weekly Target', 'Weekly Achieved'], weekly),
     ecVisits: table(['Date', 'Emp ID', 'EC Visits'], ec),
   };

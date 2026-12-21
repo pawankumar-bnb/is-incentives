@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export type Page = 'home' | 'me' | 'board' | 'policy' | 'data';
+export type Page = 'home' | 'me' | 'board' | 'policy' | 'data' | 'export';
 export interface Route {
   page: Page;
   empId?: string;
@@ -15,6 +15,7 @@ export function parseHash(hash: string): Route {
   if (parts[0] === 'leaderboard') return { page: 'board', month };
   if (parts[0] === 'policy') return { page: 'policy', month };
   if (parts[0] === 'data') return { page: 'data', month };
+  if (parts[0] === 'export') return { page: 'export', month };
   return { page: 'home', month };
 }
 
@@ -29,6 +30,8 @@ export function toHash(r: Route): string {
       return `#/policy${q}`;
     case 'data':
       return `#/data${q}`;
+    case 'export':
+      return `#/export${q}`;
     default:
       return `#/${q}`;
   }
