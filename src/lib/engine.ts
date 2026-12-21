@@ -1,0 +1,561 @@
+// The incentive engine: turns the six data tables into a per-person, per-month
+// payout with every step shown. Pure functions only, so it is easy to test.
+
+import { get, num, pct, type Table } from './csv';
+import {
+  addDays, isWeekend, monthDays, monthIndex, parseDate, parseMonth, ymOf,
+  type Ym, type Ymd,
+} from './dates';
+import { bestSlab, meets, nextSlab, type Policy, type SegmentKey, type Slab } from './policy';
+
+// ───────────────────────────── Store (ingested data) ─────────────────────────────
+
+export interface Person {
+  empId: string;
+  name: string;
+  email: string;
+  city: string;
+  managerId: string;
+  managerName: string;
+  managerEmail: string;
+  segment: SegmentKey | null;
+}
+
+export interface MonthlyRow {
+  segment: SegmentKey | null;
+  totalTarget: number | null;
+  totalAchieved: number | null;
+  ecTarget: number | null;
+  ecAchieved: number | null;
+  auditPct: number | null;
+}
+
+export interface WeeklyRow {
+  weekStart: Ymd;
+  month: Ym;
+  target: number | null;
+  achieved: number | null;
+}
+
+export interface Store {
+  policy: Policy;
+  rosterByMonth: Map<Ym, Person[]>;
+  meetings: Map<string, Map<Ymd, number>>;
+  ecVisits: Map<string, Map<Ymd, number>>;
+  monthly: Map<string, MonthlyRow>; // key `${ym}|${empId}`
+  weekly: Map<string, WeeklyRow[]>;
+  has: { meetings: boolean; monthly: boolean; weekly: boolean; ecVisits: boolean };
+  dataMonths: Set<Ym>;
+  warnings: string[];
+}
+
+export interface Tables {
+  team: Table;
+  meetings: Table;
+  monthly: Table;
+  weekly: Table;
+  ecVisits: Table;
+}
+
+const lc = (s: string) => s.trim().toLowerCase();
+
+export function parseSegment(v: string): SegmentKey | null {
+  const s = v.trim().toUpperCase();
+  if (!s) return null;
+  if (s.startsWith('HQ') || s.includes('HIGH')) return 'HQ';
+  if (s.startsWith('LQ') || s.startsWith('CP') || s.includes('LOW')) return 'LQ';
+  return null;
+}
+
+export function buildStore(policy: Policy, t: Tables, today: Ymd): Store {
+  const warnings: string[] = [];
+  const rosterByMonth = new Map<Ym, Person[]>();
+
+  // ── Team mapping, month by month ──
+  for (const r of t.team.rows) {
+    const empId = get(r, 'empId').replace(/\.0$/, '');
+    if (!empId) continue;
+    const ym = parseMonth(get(r, 'month'), today);
+    if (!ym) {
+      warnings.push(`Team row for ${empId} has a month we could not read ("${get(r, 'month')}").`);
+      continue;
+    }
+    const list = rosterByMonth.get(ym) ?? [];
+    if (list.some((p) => p.empId === empId)) {
+      warnings.push(`Emp ID ${empId} appears twice in the ${ym} team mapping; the first row is used.`);
+      continue;
+    }
+    list.push({
+      empId,
+      name: get(r, 'name'),
+      email: lc(get(r, 'email')),
+      city: get(r, 'city'),
+      managerId: get(r, 'managerId').replace(/\.0$/, ''),
+      managerName: get(r, 'managerName'),
+      managerEmail: lc(get(r, 'managerEmail')),
+      segment: parseSegment(get(r, 'segment')),
+    });
+    rosterByMonth.set(ym, list);
+  }
+
+  // Fill missing manager IDs from the manager email, and note mismatches.
+  const spelling = new Map<string, number>();
+  for (const [ym, list] of rosterByMonth) {
+    const byEmail = new Map(list.map((p) => [p.email, p]));
+    const byId = new Map(list.map((p) => [p.empId, p]));
+    for (const p of list) {
+      if (!p.managerId && p.managerEmail) p.managerId = byEmail.get(p.managerEmail)?.empId ?? '';
+      const m = byId.get(p.managerId);
+      if (m && p.managerEmail && m.email && m.email !== p.managerEmail) {
+        warnings.push(`${ym}: ${p.name}'s manager ID ${p.managerId} is ${m.name}, but the manager email is ${p.managerEmail}.`);
+      }
+      if (m && p.managerName && lc(m.name) !== lc(p.managerName) && !lc(m.name).startsWith(lc(p.managerName))) {
+        const k = `${ym}|${p.managerName}|${m.name}`;
+        spelling.set(k, (spelling.get(k) ?? 0) + 1);
+      }
+      if (p.managerName && lc(p.managerName) === lc(p.name) && p.managerId !== p.empId) {
+        warnings.push(`${ym}: ${p.name} is listed as their own manager by name, but the manager email / ID is ${p.managerEmail || '—'} / ${p.managerId || '—'}.`);
+      }
+      if (p.managerId && !m && p.managerId !== p.empId) {
+        warnings.push(`${ym}: ${p.name}'s manager ID ${p.managerId} is not in the IS roster.`);
+      }
+    }
+  }
+
+  for (const [k, n] of spelling) {
+    const [ym, written, own] = k.split('|');
+    warnings.push(`${ym}: manager name "${written}" (on ${n} row${n > 1 ? 's' : ''}) is spelled "${own}" on their own row. Matched by Emp ID, so totals are right.`);
+  }
+
+  // Lookup for data rows that carry an email or name instead of an Emp ID.
+  const idByEmail = new Map<string, string>();
+  const idByName = new Map<string, string>();
+  for (const list of rosterByMonth.values()) {
+    for (const p of list) {
+      if (p.email) idByEmail.set(p.email, p.empId);
+      if (p.name) idByName.set(lc(p.name), p.empId);
+    }
+  }
+  const unknown = new Set<string>();
+  const resolveId = (r: Record<string, string>): string => {
+    const id = get(r, 'empId').replace(/\.0$/, '');
+    if (id) return id;
+    const viaEmail = idByEmail.get(lc(get(r, 'email')));
+    if (viaEmail) return viaEmail;
+    const viaName = idByName.get(lc(get(r, 'name')));
+    if (viaName) return viaName;
+    const label = get(r, 'email') || get(r, 'name');
+    if (label) unknown.add(label);
+    return '';
+  };
+
+  const dataMonths = new Set<Ym>();
+
+  const daily = (tbl: Table, field: 'meetings' | 'ecVisits') => {
+    const out = new Map<string, Map<Ymd, number>>();
+    const hasCount = tbl.rows.some((r) => get(r, field) !== '');
+    for (const r of tbl.rows) {
+      const id = resolveId(r);
+      const d = parseDate(get(r, 'date'));
+      if (!id || !d) continue;
+      // A count column if there is one, otherwise one row = one meeting / visit.
+      const n = hasCount ? num(get(r, field)) ?? 0 : 1;
+      const m = out.get(id) ?? new Map<Ymd, number>();
+      m.set(d, (m.get(d) ?? 0) + n);
+      out.set(id, m);
+      dataMonths.add(ymOf(d));
+    }
+    return out;
+  };
+
+  const meetings = daily(t.meetings, 'meetings');
+  const ecVisits = daily(t.ecVisits, 'ecVisits');
+
+  const monthly = new Map<string, MonthlyRow>();
+  for (const r of t.monthly.rows) {
+    const id = resolveId(r);
+    const ym = parseMonth(get(r, 'month'), today);
+    if (!id || !ym) continue;
+    dataMonths.add(ym);
+    monthly.set(`${ym}|${id}`, {
+      segment: parseSegment(get(r, 'segment')),
+      totalTarget: num(get(r, 'totalTarget')),
+      totalAchieved: num(get(r, 'totalAchieved')),
+      ecTarget: num(get(r, 'ecTarget')),
+      ecAchieved: num(get(r, 'ecAchieved')),
+      auditPct: pct(get(r, 'auditPct')),
+    });
+  }
+
+  const weekly = new Map<string, WeeklyRow[]>();
+  for (const r of t.weekly.rows) {
+    const id = resolveId(r);
+    const ws = parseDate(get(r, 'weekStart'));
+    if (!id || !ws) continue;
+    const ym = parseMonth(get(r, 'month'), today) ?? ymOf(ws);
+    dataMonths.add(ym);
+    const list = weekly.get(id) ?? [];
+    list.push({ weekStart: ws, month: ym, target: num(get(r, 'weeklyTarget')), achieved: num(get(r, 'weeklyAchieved')) });
+    weekly.set(id, list);
+  }
+  for (const list of weekly.values()) list.sort((a, b) => a.weekStart.localeCompare(b.weekStart));
+
+  if (unknown.size) {
+    const sample = [...unknown].slice(0, 5).join(', ');
+    warnings.push(`${unknown.size} data row owner(s) are not in the team mapping (e.g. ${sample}).`);
+  }
+
+  return {
+    policy,
+    rosterByMonth,
+    meetings,
+    ecVisits,
+    monthly,
+    weekly,
+    has: {
+      meetings: t.meetings.rows.length > 0,
+      monthly: t.monthly.rows.length > 0,
+      weekly: t.weekly.rows.length > 0,
+      ecVisits: t.ecVisits.rows.length > 0,
+    },
+    dataMonths,
+    warnings,
+  };
+}
+
+/** The team mapping for a month; falls back to the nearest month that has one. */
+export function rosterFor(store: Store, ym: Ym): { people: Person[]; from: Ym | null } {
+  const exact = store.rosterByMonth.get(ym);
+  if (exact?.length) return { people: exact, from: ym };
+  const months = [...store.rosterByMonth.keys()].filter((m) => store.rosterByMonth.get(m)!.length);
+  if (!months.length) return { people: [], from: null };
+  const target = monthIndex(ym);
+  const earlier = months.filter((m) => monthIndex(m) <= target).sort((a, b) => monthIndex(b) - monthIndex(a));
+  const pick = earlier[0] ?? months.sort((a, b) => monthIndex(a) - monthIndex(b))[0];
+  return { people: store.rosterByMonth.get(pick)!, from: pick };
+}
+
+/** Everyone who reports to `empId`, directly or through another manager. */
+export function reportsOf(people: Person[], empId: string): { direct: Person[]; all: Person[] } {
+  const children = new Map<string, Person[]>();
+  for (const p of people) {
+    if (!p.managerId || p.managerId === p.empId) continue;
+    const list = children.get(p.managerId) ?? [];
+    list.push(p);
+    children.set(p.managerId, list);
+  }
+  const direct = children.get(empId) ?? [];
+  const all: Person[] = [];
+  const seen = new Set<string>([empId]);
+  const walk = (id: string) => {
+    for (const c of children.get(id) ?? []) {
+      if (seen.has(c.empId)) continue;
+      seen.add(c.empId);
+      all.push(c);
+      walk(c.empId);
+    }
+  };
+  walk(empId);
+  return { direct, all };
+}
+
+// ───────────────────────────── Computation ─────────────────────────────
+
+export type Tri = boolean | null; // null = waiting for data
+
+export interface DayResult {
+  date: Ymd;
+  count: number | null;
+  weekend: boolean;
+  future: boolean;
+  slab: Slab | null;
+  amount: number;
+}
+
+export interface WeekResult {
+  weekStart: Ymd;
+  weekEnd: Ymd;
+  target: number | null;
+  achieved: number | null;
+  pct: number | null;
+  slab: Slab | null;
+  amount: number;
+  next: Slab | null;
+}
+
+export interface Check {
+  id: string;
+  label: string;
+  met: Tri;
+  detail: string;
+  kind: 'combo' | 'gate';
+}
+
+export interface ManagerResult {
+  teamSize: number;
+  directSize: number;
+  target: number | null;
+  achieved: number | null;
+  pct: number | null;
+  slab: Slab | null;
+  amount: number;
+  source: 'own-row' | 'team-rollup';
+  members: { person: Person; target: number | null; achieved: number | null; pct: number | null }[];
+}
+
+export interface Nudge {
+  text: string;
+  gain: number;
+}
+
+export interface Result {
+  person: Person;
+  ym: Ym;
+  isCurrent: boolean;
+  isManager: boolean;
+  segment: SegmentKey;
+  segmentAssumed: boolean;
+  days: DayResult[];
+  meetingsInMonth: number | null;
+  dailyPotential: number;
+  dailyEarned: number;
+  eligibility: { state: 'met' | 'not_met' | 'pending'; checks: Check[] };
+  totalTarget: number | null;
+  totalAchieved: number | null;
+  totalPct: number | null;
+  ecTarget: number | null;
+  ecAchieved: number | null;
+  ecPct: number | null;
+  auditPct: number | null;
+  monthlySlab: Slab | null;
+  monthlyNext: Slab | null;
+  monthlyAmount: number;
+  weeks: WeekResult[];
+  weeklyAmount: number;
+  ecVisits: number | null;
+  ecAmount: number;
+  manager: ManagerResult | null;
+  total: number;
+  atStake: number;
+  nudges: Nudge[];
+  awaiting: { meetings: boolean; targets: boolean; weekly: boolean; ecVisits: boolean; any: boolean; all: boolean };
+}
+
+const sumMap = (m: Map<Ymd, number> | undefined, from: Ymd, to: Ymd): number => {
+  let s = 0;
+  if (!m) return 0;
+  for (const [d, n] of m) if (d >= from && d <= to) s += n;
+  return s;
+};
+
+const ratio = (a: number | null, b: number | null) => (a != null && b != null && b > 0 ? (a / b) * 100 : null);
+
+/** Smallest whole count that meets a slab, given a target. */
+const countFor = (s: Slab, target: number) => {
+  const raw = (s.threshold / 100) * target;
+  const n = Math.ceil(raw - 1e-9);
+  return s.op === '>' && n <= raw + 1e-9 ? n + 1 : n;
+};
+
+export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people: Person[]): Result {
+  const { policy } = store;
+  const isCurrent = ym === ymOf(today);
+  const mRow = store.monthly.get(`${ym}|${person.empId}`);
+  const segRaw = mRow?.segment ?? person.segment;
+  const segment: SegmentKey = segRaw ?? 'HQ';
+  const rules = policy.segments[segment];
+  const meetMap = store.meetings.get(person.empId);
+  const ecMap = store.ecVisits.get(person.empId);
+  const first = `${ym}-01`;
+  const last = monthDays(ym).at(-1)!;
+
+  // ── Daily meeting slabs ──
+  const days: DayResult[] = monthDays(ym).map((date) => {
+    const weekend = isWeekend(date);
+    const future = date > today;
+    const count = store.has.meetings && !future ? meetMap?.get(date) ?? 0 : null;
+    const slab = count == null ? null : bestSlab(weekend ? rules.weekend : rules.weekday, count);
+    return { date, count, weekend, future, slab, amount: slab?.amount ?? 0 };
+  });
+  const dailyPotential = days.reduce((s, d) => s + d.amount, 0);
+  const meetingsInMonth = store.has.meetings ? sumMap(meetMap, first, last) : null;
+
+  // ── Monthly target & EC ──
+  const totalTarget = mRow?.totalTarget ?? null;
+  const totalAchieved = mRow?.totalAchieved ?? meetingsInMonth;
+  const ecVisitsSum = store.has.ecVisits ? sumMap(ecMap, first, last) : null;
+  const ecTarget = mRow?.ecTarget ?? null;
+  const ecAchieved = mRow?.ecAchieved ?? ecVisitsSum;
+  const totalPct = ratio(totalAchieved, totalTarget);
+  const ecPct = ratio(ecAchieved, ecTarget);
+  const auditPct = mRow?.auditPct ?? null;
+
+  // ── Eligibility for the daily incentive ──
+  const checks: Check[] = rules.targetCombos.map((c, i) => {
+    const met: Tri = totalPct == null || ecPct == null ? null : totalPct >= c.totalPct && ecPct >= c.ecPct;
+    return {
+      id: `combo${i}`,
+      kind: 'combo',
+      label: `${c.totalPct}% total target + ${c.ecPct}% EC target`,
+      met,
+      detail: met == null ? 'Waiting for targets' : `You: ${Math.floor(totalPct!)}% total · ${Math.floor(ecPct!)}% EC`,
+    };
+  });
+  if (rules.auditMaxPct != null) {
+    checks.push({
+      id: 'audit',
+      kind: 'gate',
+      label: `Audit unqualifications under ${rules.auditMaxPct}%`,
+      met: auditPct == null ? null : auditPct < rules.auditMaxPct,
+      detail: auditPct == null ? 'Waiting for audit data' : `You: ${auditPct.toFixed(1)}%`,
+    });
+  }
+  if (rules.minMonthlyMeetings != null) {
+    const n = totalAchieved;
+    checks.push({
+      id: 'min',
+      kind: 'gate',
+      label: `At least ${rules.minMonthlyMeetings} meetings in the month`,
+      met: n == null ? null : n >= rules.minMonthlyMeetings,
+      detail: n == null ? 'Waiting for meetings' : `You: ${n}`,
+    });
+  }
+  const combos = checks.filter((c) => c.kind === 'combo');
+  const gates = checks.filter((c) => c.kind === 'gate');
+  const comboState: Tri = combos.some((c) => c.met === true) ? true : combos.every((c) => c.met === false) ? false : null;
+  const gateState: Tri = gates.some((g) => g.met === false) ? false : gates.every((g) => g.met === true) ? true : null;
+  const state = comboState === false || gateState === false ? 'not_met' : comboState === true && gateState !== null ? 'met' : 'pending';
+  const dailyEarned = state === 'met' ? dailyPotential : 0;
+
+  // ── Monthly target slab ──
+  const monthlySlab = bestSlab(policy.monthly, totalPct);
+  const monthlyNext = nextSlab(policy.monthly, totalPct);
+  const monthlyAmount = monthlySlab?.amount ?? 0;
+
+  // ── Weekly target slabs ──
+  const weeks: WeekResult[] = (store.weekly.get(person.empId) ?? [])
+    .filter((w) => w.month === ym)
+    .map((w) => {
+      const weekEnd = addDays(w.weekStart, 6);
+      const achieved = w.achieved ?? (store.has.meetings ? sumMap(meetMap, w.weekStart, weekEnd) : null);
+      const p = ratio(achieved, w.target);
+      const slab = bestSlab(policy.weekly, p);
+      return { weekStart: w.weekStart, weekEnd, target: w.target, achieved, pct: p, slab, amount: slab?.amount ?? 0, next: nextSlab(policy.weekly, p) };
+    });
+  const weeklyAmount = weeks.reduce((s, w) => s + w.amount, 0);
+
+  // ── EC / office visits ──
+  const ecVisits = ecVisitsSum != null && ecVisitsSum > 0 ? ecVisitsSum : mRow?.ecAchieved ?? ecVisitsSum;
+  const ecAmount = (ecVisits ?? 0) * policy.ecPerVisit;
+
+  // ── Manager bonus ──
+  const { direct, all } = reportsOf(people, person.empId);
+  let manager: ManagerResult | null = null;
+  if (direct.length) {
+    const members = all.map((m) => {
+      const r = store.monthly.get(`${ym}|${m.empId}`);
+      const tgt = r?.totalTarget ?? null;
+      const ach = r?.totalAchieved ?? (store.has.meetings ? sumMap(store.meetings.get(m.empId), first, last) : null);
+      return { person: m, target: tgt, achieved: ach, pct: ratio(ach, tgt) };
+    });
+    const ownRow = mRow?.totalTarget != null;
+    // Managers are measured on their IS (people with no reports of their own).
+    const ics = members.filter((m) => !people.some((x) => x.managerId === m.person.empId && x.empId !== m.person.empId));
+    const withTarget = ics.filter((m) => m.target != null);
+    const target = ownRow ? totalTarget : withTarget.length ? withTarget.reduce((s, m) => s + (m.target ?? 0), 0) : null;
+    const achieved = ownRow ? totalAchieved : withTarget.length ? withTarget.reduce((s, m) => s + (m.achieved ?? 0), 0) : null;
+    const p = ratio(achieved, target);
+    const slab = bestSlab(policy.manager, p);
+    manager = {
+      teamSize: all.length,
+      directSize: direct.length,
+      target,
+      achieved,
+      pct: p,
+      slab,
+      amount: slab?.amount ?? 0,
+      source: ownRow ? 'own-row' : 'team-rollup',
+      members: members.sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1)),
+    };
+  }
+
+  const total = dailyEarned + monthlyAmount + weeklyAmount + ecAmount + (manager?.amount ?? 0);
+  const atStake = state === 'pending' ? dailyPotential : 0;
+
+  // ── What to do next (current month only) ──
+  const nudges: Nudge[] = [];
+  const actsAsIS = !manager || (meetingsInMonth ?? 0) > 0 || totalTarget != null;
+  if (isCurrent && manager && manager.target && manager.achieved != null) {
+    const nx = policy.manager.find((s) => !meets(s, manager!.pct ?? 0));
+    if (nx) {
+      const need = countFor(nx, manager.target) - manager.achieved;
+      if (need > 0) nudges.push({ text: `Your team needs ${need} more meeting${need > 1 ? 's' : ''} to go ${nx.op === '>' ? 'above' : 'to'} ${nx.threshold}% of target`, gain: nx.amount });
+    }
+  }
+  if (isCurrent && actsAsIS) {
+    const todayRow = days.find((d) => d.date === today);
+    if (todayRow && todayRow.count != null) {
+      const ladder = todayRow.weekend ? rules.weekend : rules.weekday;
+      const nx = ladder.find((s) => !meets(s, todayRow.count!));
+      if (nx) {
+        const need = (nx.op === '>' ? nx.threshold + 1 : nx.threshold) - todayRow.count;
+        nudges.push({ text: `${need} more meeting${need > 1 ? 's' : ''} today unlocks the ₹${nx.amount.toLocaleString('en-IN')} ${todayRow.weekend ? 'weekend' : 'weekday'} slab`, gain: nx.amount - todayRow.amount });
+      }
+    }
+    if (monthlyNext && totalTarget && totalAchieved != null) {
+      const need = countFor(monthlyNext, totalTarget) - totalAchieved;
+      if (need > 0) nudges.push({ text: `${need} more meeting${need > 1 ? 's' : ''} this month reaches ${monthlyNext.threshold}% of target: ₹${monthlyNext.amount.toLocaleString('en-IN')} monthly slab`, gain: monthlyNext.amount - monthlyAmount });
+    }
+    if (state === 'pending' && dailyPotential > 0) {
+      const c = rules.targetCombos[0];
+      if (c && totalTarget && ecTarget && totalAchieved != null && ecAchieved != null) {
+        const needT = Math.max(0, Math.ceil((c.totalPct / 100) * totalTarget - totalAchieved));
+        const needE = Math.max(0, Math.ceil((c.ecPct / 100) * ecTarget - ecAchieved));
+        const parts = [needT && `${needT} meetings`, needE && `${needE} EC visits`].filter(Boolean).join(' and ');
+        if (parts) nudges.push({ text: `${parts} more unlocks your ₹${dailyPotential.toLocaleString('en-IN')} daily-meeting pot`, gain: dailyPotential });
+      }
+    }
+    const thisWeek = weeks.find((w) => w.weekStart <= today && today <= w.weekEnd);
+    if (thisWeek?.next && thisWeek.target && thisWeek.achieved != null) {
+      const need = countFor(thisWeek.next, thisWeek.target) - thisWeek.achieved;
+      if (need > 0) nudges.push({ text: `${need} more this week hits ${thisWeek.next.threshold}% weekly: ₹${thisWeek.next.amount.toLocaleString('en-IN')}`, gain: thisWeek.next.amount - thisWeek.amount });
+    }
+  }
+  nudges.sort((a, b) => b.gain - a.gain);
+
+  const awaiting = {
+    meetings: !store.has.meetings,
+    targets: !store.has.monthly,
+    weekly: !store.has.weekly,
+    ecVisits: !store.has.ecVisits && !store.has.monthly,
+    any: false,
+    all: false,
+  };
+  awaiting.any = awaiting.meetings || awaiting.targets || awaiting.weekly || awaiting.ecVisits;
+  awaiting.all = awaiting.meetings && awaiting.targets && awaiting.weekly && awaiting.ecVisits;
+
+  return {
+    person, ym, isCurrent, isManager: !!manager, segment, segmentAssumed: segRaw == null,
+    days, meetingsInMonth, dailyPotential, dailyEarned,
+    eligibility: { state, checks },
+    totalTarget, totalAchieved, totalPct, ecTarget, ecAchieved, ecPct, auditPct,
+    monthlySlab, monthlyNext, monthlyAmount,
+    weeks, weeklyAmount,
+    ecVisits, ecAmount,
+    manager,
+    total, atStake, nudges, awaiting,
+  };
+}
+
+/** Months for the dropdown: programme start (or first data) through the current month. */
+export function monthOptions(store: Store, today: Ym, programStart: Ym | null): Ym[] {
+  const cur = monthIndex(today);
+  let start = programStart ? monthIndex(programStart) : cur;
+  for (const m of [...store.dataMonths, ...store.rosterByMonth.keys()]) {
+    const i = monthIndex(m);
+    if (i < start && cur - i <= 24) start = i;
+  }
+  const out: Ym[] = [];
+  for (let i = cur; i >= start; i--) out.push(`${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`);
+  return out;
+}

@@ -1,0 +1,67 @@
+Month,Emp ID,Emp Name,Emp Email ,IS City,Manager Name,Manager Email,Manager Emp ID
+December,2332,Arun Achari,arun.achari@bricknbolt.com,Bengaluru,Prashant Madesh,prashanth.madesh@bricknbolt.com,890
+December,1184,Anil Peerappa Lamani,anil.lamani@bricknbolt.com,Bengaluru,Prashant Madesh,prashanth.madesh@bricknbolt.com,890
+December,1612,Varun Prasad K,varunprasad.k@bricknbolt.com,Bengaluru,Prashant Madesh,prashanth.madesh@bricknbolt.com,890
+December,1614,Mahesh Siddaram Motagi,mahesh.motagi@bricknbolt.com,Bengaluru,Prashant Madesh,prashanth.madesh@bricknbolt.com,890
+December,1531,Veeravasanth R,veeravasanth.r@bricknbolt.com,Bengaluru,Prashant Madesh,prashanth.madesh@bricknbolt.com,890
+December,1578,Sahana U R,sahana.ur@bricknbolt.com,Bengaluru,Prashant Madesh,prashanth.madesh@bricknbolt.com,890
+December,1625,Chandan K N,chandan.kn@bricknbolt.com,Bengaluru,Prashant Madesh,prashanth.madesh@bricknbolt.com,890
+December,1733,Ramesh D M,ramesh.dm@bricknbolt.com,Bengaluru,Prashant Madesh,prashanth.madesh@bricknbolt.com,890
+December,2596,Kavana Anand,kavana.anand@bricknbolt.com,Bengaluru,Prashant Madesh,prashanth.madesh@bricknbolt.com,890
+December,1609,Bangaru Sujith,bangaru.sujith@bricknbolt.com,PAN,Roshan Kumar Das Mohapatra,roshan.mohapatra@bricknbolt.com,1451
+December,2565,M Ranjith Rao,ranjith.rao@bricknbolt.com,PAN,Roshan Kumar Das Mohapatra,roshan.mohapatra@bricknbolt.com,1451
+December,2568,Khushbu Singh,khushbu.singh@bricknbolt.com,PAN,Roshan Kumar Das Mohapatra,roshan.mohapatra@bricknbolt.com,1451
+December,1823,Saranya S,saranya.s@bricknbolt.com,Chennai,Shilpa B,shilpa.b@bricknbolt.com,557
+December,1648,Ramkumar Ganesan,ramkumar.ganesan@bricknbolt.com,Chennai,Shilpa B,shilpa.b@bricknbolt.com,557
+December,2570,S Ajay Charan,ajay.charan@bricknbolt.com,Chennai,Shilpa B,shilpa.b@bricknbolt.com,557
+December,2592,Praveen Babu,praveen.babu@bricknbolt.com,Chennai,Shilpa B,shilpa.b@bricknbolt.com,557
+December,2637,Nethra C,nethra.c@bricknbolt.com,Chennai,Shilpa B,shilpa.b@bricknbolt.com,557
+December,1260,Uppara Keerthana,uppara.keerthana@bricknbolt.com,Hyderabad,Chandan Babu Prasanth,chandan.prasanth@bricknbolt.com,676
+December,1593,Bhukya Manish,bhukya.manish@bricknbolt.com,Hyderabad,Chandan Babu Prasanth,chandan.prasanth@bricknbolt.com,676
+December,1607,Shaik Ishak,shaik.ishak@bricknbolt.com,Hyderabad,Chandan Babu Prasanth,chandan.prasanth@bricknbolt.com,676
+December,1594,Ajay Kumar Kolankonda,ajay.kolankonda@bricknbolt.com,Hyderabad,Chandan Babu Prasanth,chandan.prasanth@bricknbolt.com,676
+December,1580,Sumana V,sumana.v@bricknbolt.com,Hyderabad,Chandan Babu Prasanth,chandan.prasanth@bricknbolt.com,676
+December,2566,Putha Pavan Kumar Reddy,pavan.kumar@bricknbolt.com,Hyderabad,Chandan Babu Prasanth,chandan.prasanth@bricknbolt.com,676
+December,2571,Shaik Fahad Mohammed,shaik.fahad@bricknbolt.com,Hyderabad,Chandan Babu Prasanth,chandan.prasanth@bricknbolt.com,676
+December,2026,Chetan Jante,chetan.jante@bricknbolt.com,NCR,Harsh Gupta,harsh.gupta@bricknbolt.com,1083
+December,2097,Aakriti Rana,Aakriti.rana@bricknbolt.com,NCR,Harsh Gupta,harsh.gupta@bricknbolt.com,1083
+December,1514,Suvendu Dey,suvendu.dey@bricknbolt.com,NCR,Harsh Gupta,harsh.gupta@bricknbolt.com,1083
+December,2059,Akash Jha,akash.jha@bricknbolt.com,NCR,Harsh Gupta,harsh.gupta@bricknbolt.com,1083
+December,1270,Uttam Tiwari,uttam.tiwari@bricknbolt.com,NCR,Harsh Gupta,harsh.gupta@bricknbolt.com,1083
+December,1780,Nilayan Deb,nilayan.deb@bricknbolt.com,NCR,Harsh Gupta,harsh.gupta@bricknbolt.com,1083
+December,2381,Tanmay Jena,tanmay.jena@bricknbolt.com,NCR,Harsh Gupta,harsh.gupta@bricknbolt.com,1083
+December,2638,Soham Mathur,soham.mathur@bricknbolt.com,NCR,Harsh Gupta,harsh.gupta@bricknbolt.com,1083
+December,1126,Simran Patra,simran.patra@bricknbolt.com,Pune,Roshan,roshan.mohapatra@bricknbolt.com,1451
+December,2567,Yashaswi singh,yashaswi.singh@bricknbolt.com,Pune,Roshan,roshan.mohapatra@bricknbolt.com,1451
+December,2587,Nishant Khandare,nishant.khandare@bricknbolt.com,Pune,Roshan,roshan.mohapatra@bricknbolt.com,1451
+December,1188,Chakali Purushotham,chakali.purushotham@bricknbolt.com,Hyderabad,S Bhavani Manasi,manasi.reddy@bricknbolt.com,1667
+December,1560,Prabhu Prasad Mohanty,prabhu.prasad@bricknbolt.com,NCR,S Bhavani Manasi,manasi.reddy@bricknbolt.com,1667
+December,2004,Balaji T,balaji.t@bricknbolt.com,Chennai,S Bhavani Manasi,manasi.reddy@bricknbolt.com,1667
+December,1553,Anubhav Chatterjee,anubhav.chatterjee@bricknbolt.com,NCR,S Bhavani Manasi,manasi.reddy@bricknbolt.com,1667
+December,2598,Shashank R,shashank.r@bricknbolt.com,Bengaluru,S Bhavani Manasi,manasi.reddy@bricknbolt.com,1667
+December,2586,Sohel Shaikh,sohel.shakruddin@bricknbolt.com,Pune,S Bhavani Manasi,manasi.reddy@bricknbolt.com,1667
+December,557,Shilpa B,shilpa.b@bricknbolt.com,Bengaluru,S Bhavani Manasi,manasi.reddy@bricknbolt.com,1667
+December,676,Chandan Babu Prasanth,chandan.prasanth@bricknbolt.com,Hyderabad,S Bhavani Manasi,manasi.reddy@bricknbolt.com,1667
+December,890,Prashanth Madesh,prashanth.madesh@bricknbolt.com,Bengaluru,Roshan Kumar Das Mohapatra,roshan.mohapatra@bricknbolt.com,1451
+December,1083,Harsh Gupta,harsh.gupta@bricknbolt.com,NCR,Roshan Kumar Das Mohapatra,roshan.mohapatra@bricknbolt.com,1451
+December,1667,S Bhavani Manasi,manasi.reddy@bricknbolt.com,HYD & CHN,Roshan Kumar Das Mohapatra,roshan.mohapatra@bricknbolt.com,1451
+December,1451,Roshan Kumar Das Mohapatra,roshan.mohapatra@bricknbolt.com,PAN,Roshan Kumar Das Mohapatra,abhinandan.narayan@bricknbolt.com,2305
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
+January,,,,,,,
