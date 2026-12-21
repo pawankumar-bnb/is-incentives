@@ -14,7 +14,7 @@ The rules are read from `public/data/policy.csv` (the "IS Rolling Incentives" po
 |---|---|
 | Daily meetings, HQ IS | Weekday: 2 → ₹200, 3+ → ₹500. Sat/Sun: 3+ → ₹500, 5+ → ₹1,000 |
 | Daily meetings, LQ / CP IS | Weekday: 1 → ₹200, 2+ → ₹500. Sat/Sun: 2+ → ₹500, 4+ → ₹1,000 |
-| Unlock, HQ | 100% total target + 70% EC target, **or** 125% total + 35% EC |
+| Unlock, HQ | any one of: 100% total target + 70% EC target, **or** 125% total + 35% EC, **or** 150% total with no EC needed (0% EC) |
 | Unlock, LQ / CP | 100% total + 70% EC, **and** at least 5 meetings in the month (the audit line is not applied) |
 | Weekly target | 100% → ₹1,500, 125% → ₹3,000, 150% → ₹5,000 (per week) |
 | Monthly target | 100% → ₹3,000, 125% → ₹5,000, 150% → ₹10,000 |

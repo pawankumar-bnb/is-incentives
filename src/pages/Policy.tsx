@@ -31,6 +31,8 @@ function Stairs({ slabs, unit, color, title }: { slabs: Slab[]; unit: (s: Slab) 
   );
 }
 
+const routeCount = (n: number) => (n > 2 ? `any one of the ${n} target routes` : n === 2 ? 'either target route' : 'the target route');
+
 function Rule({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
     <li className="flex gap-3 rounded-2xl border border-white/8 bg-white/[0.03] p-3 text-sm">
@@ -209,7 +211,11 @@ export function PolicyPage({ policy }: { policy: Policy }) {
             <ul className="mt-2 space-y-2">
               {s.targetCombos.map((c) => (
                 <Rule key={c.label} icon={<LockOpen size={16} className="text-lime" />}>
-                  <strong>{c.totalPct}%</strong> of total target <strong>and</strong> <strong>{c.ecPct}%</strong> of EC target
+                  {c.ecPct > 0 ? (
+                    <><strong>{c.totalPct}%</strong> of total target <strong>and</strong> <strong>{c.ecPct}%</strong> of EC target</>
+                  ) : (
+                    <><strong>{c.totalPct}%</strong> of total target, <strong>no EC</strong> needed (0% of EC target)</>
+                  )}
                 </Rule>
               ))}
             </ul>
@@ -260,7 +266,7 @@ export function PolicyPage({ policy }: { policy: Policy }) {
           {[
             `Each day pays one slab: the highest one reached (${hqTop ? `${hqTop.threshold} weekend meetings for HQ pays ${inr(hqTop.amount)}, not ${inr(hqWeekendSum)}` : 'never the steps added together'}).`,
             'Weekdays are Monday to Friday; Saturday and Sunday use the weekend slabs.',
-            `${policy.segments.HQ.title}: ${policy.segments.HQ.targetCombos.length > 1 ? 'either target route' : 'the target route'} unlocks the month's incentive.`,
+            `${policy.segments.HQ.title}: ${routeCount(policy.segments.HQ.targetCombos.length)} unlocks the month's incentive.${policy.segments.HQ.targetCombos.some((c) => c.ecPct <= 0) ? ' A route with 0% EC is decided by the total target alone.' : ''}`,
             `${policy.segments.LQ.title}: the target route${policy.segments.LQ.minMonthlyMeetings != null ? ` and at least ${policy.segments.LQ.minMonthlyMeetings} meetings` : ''} unlock the month's incentive. The audit line is not applied.`,
             'Daily, weekly, monthly and EC-visit money is paid only when the month is unlocked, as in the Nov final sheet. Bonus, manager incentive and arrears are paid on their own.',
             'Total target is meetings. If Metabase gives no "achieved" figure, meetings are counted from the daily data.',

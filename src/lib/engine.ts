@@ -422,13 +422,16 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
 
   // ── Unlock: the month's targets gate daily, weekly, monthly and EC money ──
   const checks: Check[] = rules.targetCombos.map((c, i) => {
-    const met: Tri = totalPct == null || ecPct == null ? null : totalPct >= c.totalPct && ecPct >= c.ecPct;
+    // A route with a 0% EC requirement is decided by the total target alone, even with no EC data.
+    const needsEc = c.ecPct > 0;
+    const met: Tri = totalPct == null || (needsEc && ecPct == null) ? null : totalPct >= c.totalPct && (!needsEc || ecPct! >= c.ecPct);
+    const you = totalPct == null ? '' : `You: ${Math.floor(totalPct)}% total${ecPct == null ? '' : ` · ${Math.floor(ecPct)}% EC`}`;
     return {
       id: `combo${i}`,
       kind: 'combo',
-      label: `${c.totalPct}% total target + ${c.ecPct}% EC target`,
+      label: needsEc ? `${c.totalPct}% total target + ${c.ecPct}% EC target` : `${c.totalPct}% total target (no EC needed)`,
       met,
-      detail: met == null ? 'Waiting for targets' : `You: ${Math.floor(totalPct!)}% total · ${Math.floor(ecPct!)}% EC`,
+      detail: met == null ? 'Waiting for targets' : you,
     };
   });
   if (rules.minMonthlyMeetings != null) {
@@ -540,12 +543,17 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
       const need = countFor(monthlyNext, totalTarget) - totalAchieved;
       if (need > 0) nudges.push({ text: `${need} more meeting${need > 1 ? 's' : ''} this month reaches ${monthlyNext.threshold}% of target: ₹${monthlyNext.amount.toLocaleString('en-IN')} monthly slab`, gain: monthlyNext.amount - monthlyAmount });
     }
-    if (state !== 'met' && slabMoney > 0) {
-      const c = rules.targetCombos[0];
-      if (c && totalTarget && ecTarget && totalAchieved != null && ecAchieved != null) {
-        const needT = Math.max(0, Math.ceil((c.totalPct / 100) * totalTarget - totalAchieved));
-        const needE = Math.max(0, Math.ceil((c.ecPct / 100) * ecTarget - ecAchieved));
-        const parts = [needT && `${needT} meetings`, needE && `${needE} EC visits`].filter(Boolean).join(' and ');
+    if (state !== 'met' && slabMoney > 0 && totalTarget && totalAchieved != null) {
+      // Point at the route that is closest: fewest meetings plus EC visits still to do.
+      const routes = rules.targetCombos.flatMap((c) => {
+        const needT = Math.max(0, Math.ceil((c.totalPct * totalTarget) / 100 - totalAchieved));
+        if (c.ecPct <= 0) return [{ needT, needE: 0 }];
+        if (!ecTarget || ecAchieved == null) return [];
+        return [{ needT, needE: Math.max(0, Math.ceil((c.ecPct * ecTarget) / 100 - ecAchieved)) }];
+      });
+      const best = routes.sort((a, b) => a.needT + a.needE - (b.needT + b.needE))[0];
+      if (best) {
+        const parts = [best.needT && `${best.needT} meetings`, best.needE && `${best.needE} EC visits`].filter(Boolean).join(' and ');
         if (parts) nudges.push({ text: `${parts} more unlocks ₹${slabMoney.toLocaleString('en-IN')} of slab money`, gain: slabMoney });
       }
     }

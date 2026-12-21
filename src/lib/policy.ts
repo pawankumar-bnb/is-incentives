@@ -56,6 +56,7 @@ export const DEFAULT_POLICY: Policy = {
       targetCombos: [
         { totalPct: 100, ecPct: 70, label: 'Achieve 100% total target AND 70% EC target' },
         { totalPct: 125, ecPct: 35, label: 'Achieve 125% total target AND 35% EC target' },
+        { totalPct: 150, ecPct: 0, label: 'Achieve 150% total target AND 0% EC target' },
       ],
       minMonthlyMeetings: null,
       conditionNotes: [],
@@ -108,8 +109,10 @@ function readCondition(seg: SegmentRules, text: string) {
   if (!t || !/\d/.test(t)) return;
   const total = t.match(/(\d+(?:\.\d+)?)\s*%[^%]*?total/i);
   const ec = t.match(/(\d+(?:\.\d+)?)\s*%\s*EC/i);
-  if (total && ec) {
-    seg.targetCombos.push({ totalPct: Number(total[1]), ecPct: Number(ec[1]), label: t });
+  // A route that needs no EC can be written "0% EC target", "no EC", "without EC" or with no EC at all.
+  const noEc = !ec && (/\b(no|without|any)\s+EC\b/i.test(t) || !/\bEC\b/i.test(t));
+  if (total && (ec || noEc)) {
+    seg.targetCombos.push({ totalPct: Number(total[1]), ecPct: ec ? Number(ec[1]) : 0, label: t });
     return;
   }
   // The audit-unqualification line is not applied (confirmed not required, Dec 2026).

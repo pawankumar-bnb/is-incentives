@@ -112,6 +112,54 @@ test('HQ: second route (125% total + 35% EC) also unlocks; neither route → loc
   assert.equal(run(48, 4).total, 0);
 });
 
+test('HQ: third route (150% total + 0% EC) unlocks with no EC at all', () => {
+  const run = (monthly: string, ym = '2026-11') => {
+    const s = storeWith('Date,Emp ID,Meetings\n2026-11-09,2332,3', monthly);
+    const people = rosterFor(s, ym).people;
+    return compute(s, people.find((x) => x.empId === '2332')!, ym, TODAY, people);
+  };
+  const withEc = (ach: number, ec: number) => run(`Month,Emp ID,Segment,Total Target,Total Achieved,EC Target,EC Achieved\n2026-11,2332,HQ,40,${ach},10,${ec}`);
+  const ok = withEc(60, 0); // 150% + 0% EC
+  assert.equal(ok.eligibility.state, 'met');
+  assert.deepEqual(ok.eligibility.checks.map((c) => c.met), [false, false, true]);
+  assert.equal(ok.eligibility.checks[2].label, '150% total target (no EC needed)');
+  assert.equal(ok.monthlyAmount, 10000);
+  assert.equal(ok.dailyEarned, 500);
+  assert.equal(withEc(59, 0).eligibility.state, 'not_met', '147.5% with no EC misses every route');
+  assert.equal(withEc(59, 0).total, 0);
+  assert.equal(withEc(59, 4).eligibility.state, 'met', '147.5% + 40% EC still unlocks through the 125% route');
+
+  // No EC target in the data at all: the 150% route decides on its own.
+  const noEc = (ach: number) => run(`Month,Emp ID,Segment,Total Target,Total Achieved\n2026-11,2332,HQ,40,${ach}`);
+  assert.equal(noEc(60).eligibility.state, 'met');
+  assert.equal(noEc(60).eligibility.checks[2].detail, 'You: 150% total');
+  assert.equal(noEc(50).eligibility.state, 'pending', 'below 150%, the EC routes wait for EC data');
+
+  // LQ has no 150% route in the sheet: 200% with no EC stays locked.
+  const s = storeWith('Date,Emp ID,Meetings\n2026-11-09,1184,6', 'Month,Emp ID,Segment,Total Target,Total Achieved,EC Target,EC Achieved\n2026-11,1184,LQ,4,8,10,0');
+  const people = rosterFor(s, '2026-11').people;
+  assert.equal(compute(s, people.find((x) => x.empId === '1184')!, '2026-11', TODAY, people).eligibility.state, 'not_met');
+});
+
+test('policy sheet: a route with no EC can be written several ways', () => {
+  const combos = (text: string) =>
+    parsePolicy([['FOR HQ IS', '', '', 'Condition'], ['2 meetings on a weekday', '200', '', text]]).segments.HQ.targetCombos.map((c) => [c.totalPct, c.ecPct]);
+  assert.deepEqual(combos('Achieve 150% total target AND 0% EC target'), [[150, 0]]);
+  assert.deepEqual(combos('Achieve 150% total target (no EC needed)'), [[150, 0]]);
+  assert.deepEqual(combos('Achieve 150% total target'), [[150, 0]]);
+  assert.deepEqual(combos('Achieve 125% total target AND 35% EC target'), [[125, 35]]);
+});
+
+test('unlock nudge points at the closest route', () => {
+  // Dec (current month): 58 / 40 = 145%, EC 0 / 10. Routes need 7 EC, 4 EC, or 2 meetings.
+  const s = storeWith('Date,Emp ID,Meetings\n2026-12-21,2332,2', 'Month,Emp ID,Segment,Total Target,Total Achieved,EC Target,EC Achieved\n2026-12,2332,HQ,40,58,10,0');
+  const people = rosterFor(s, '2026-12').people;
+  const r = compute(s, people.find((x) => x.empId === '2332')!, '2026-12', TODAY, people);
+  const unlock = r.nudges.find((n) => n.text.includes('unlocks ₹'));
+  assert.ok(unlock, 'has an unlock nudge');
+  assert.match(unlock!.text, /^2 meetings more unlocks/);
+});
+
 test('LQ: 5-meeting minimum; the audit line is not applied', () => {
   const run = (audit: string, meetings: string) => {
     const s = storeWith(`Date,Emp ID,Meetings\n${meetings}`, `Month,Emp ID,Segment,Total Target,EC Target,EC Achieved,Audit Unqualified %\n2026-11,1184,LQ,4,10,8,${audit}`);
