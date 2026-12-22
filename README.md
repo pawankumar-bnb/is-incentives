@@ -69,6 +69,8 @@ Until a dataset has rows, the site shows **Awaiting data** for it. The **Sample 
 
 ### Connecting Metabase
 
+Connected so far: `team` → question 12347 (month-wise people list). It starts syncing once the secrets below are added; until then the site uses the saved copy in `public/data/team.csv`. If the list ever comes back empty, the last good one is kept. The tests use their own copies in `tests/fixtures/`, so data changes never block a deploy.
+
 **Option A: scheduled sync (recommended).**
 
 1. Save each dataset as a Metabase question that returns the columns above.

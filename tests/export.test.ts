@@ -9,7 +9,7 @@ import { parsePolicy } from '../src/lib/policy.ts';
 import { buildStore, compute, rosterFor, type Result } from '../src/lib/engine.ts';
 import { EXPORT_HEADERS, buildExport, buildExportRow, exportFileName, toCsv } from '../src/lib/export.ts';
 
-const read = (f: string) => readFileSync(new URL(`../public/data/${f}`, import.meta.url), 'utf8');
+const read = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
 const policy = parsePolicy(parseCsv(read('policy.csv')).raw);
 const TODAY = '2026-12-21';
 const csv = (s: string) => parseCsv(s.trim());

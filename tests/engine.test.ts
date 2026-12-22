@@ -6,8 +6,8 @@ import { parseMonth, parseDate } from '../src/lib/dates.ts';
 import { bestSlab, parsePolicy, DEFAULT_POLICY } from '../src/lib/policy.ts';
 import { buildStore, compute, monthOptions, rosterFor } from '../src/lib/engine.ts';
 
-const policyCsv = readFileSync(new URL('../public/data/policy.csv', import.meta.url), 'utf8');
-const teamCsv = readFileSync(new URL('../public/data/team.csv', import.meta.url), 'utf8');
+const policyCsv = readFileSync(new URL('./fixtures/policy.csv', import.meta.url), 'utf8');
+const teamCsv = readFileSync(new URL('./fixtures/team.csv', import.meta.url), 'utf8');
 const policy = parsePolicy(parseCsv(policyCsv).raw);
 const TODAY = '2026-12-21';
 

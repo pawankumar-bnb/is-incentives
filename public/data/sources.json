@@ -4,7 +4,7 @@
   "showLeaderboard": true,
   "datasets": {
     "policy":   { "label": "Incentive policy",          "url": "data/policy.csv",          "metabaseCard": null },
-    "team":     { "label": "IS team mapping",           "url": "data/team.csv",            "metabaseCard": null },
+    "team":     { "label": "IS team mapping",           "url": "data/team.csv",            "metabaseCard": 12347 },
     "meetings": { "label": "Daily meetings",            "url": "data/meetings.csv",        "metabaseCard": null },
     "monthly":  { "label": "Monthly targets & EC",      "url": "data/monthly_targets.csv", "metabaseCard": null },
     "weekly":   { "label": "Weekly targets",            "url": "data/weekly_targets.csv",  "metabaseCard": null },

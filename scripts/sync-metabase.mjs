@@ -74,6 +74,8 @@ async function main() {
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
       if (text.trim().startsWith('{')) throw new Error(`Metabase returned an error: ${text.slice(0, 200)}`);
       const rows = Math.max(0, text.trim().split(/\r?\n/).length - 1);
+      // An emptied team list would empty the whole site, so keep the last good one instead.
+      if (key === 'team' && !/@/.test(text)) throw new Error('the team list came back with no people in it');
       await writeFile(target, text.endsWith('\n') ? text : `${text}\n`);
       meta.datasets[key] = { rows, ok: true };
       console.log(`✓ ${key}: question #${d.metabaseCard} → ${d.url} (${rows} rows)`);

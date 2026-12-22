@@ -42,7 +42,7 @@ export function DataPage({ statuses, meta, loadedAt, warnings, demo }: { statuse
                 <h2 className="font-display text-lg font-bold">{s.label}</h2>
                 <p className="mt-1 flex items-center gap-1.5 truncate text-xs text-muted">
                   <Link2 size={12} aria-hidden />
-                  {s.metabaseCard ? `Metabase question #${s.metabaseCard}` : /^https?:/.test(s.url) ? 'External CSV link' : s.url}
+                  {s.metabaseCard ? `Metabase question #${s.metabaseCard}${meta?.datasets?.[s.key] ? '' : ' · not synced yet, using the saved copy'}` : /^https?:/.test(s.url) ? 'External CSV link' : s.url}
                 </p>
               </div>
               <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', delay: 0.3 + i * 0.06 }}>

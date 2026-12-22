@@ -10,7 +10,7 @@ import { matchPerson, type RosterPerson } from '../src/lib/match.ts';
 import { ReadError, dateReader, readUpload, type UploadKind } from '../src/lib/readers.ts';
 import { addUpload, applyUploads, monthWeeks, type Uploads } from '../src/lib/uploads.ts';
 
-const policy = parsePolicy(parseCsv(readFileSync(new URL('../public/data/policy.csv', import.meta.url), 'utf8')).raw);
+const policy = parsePolicy(parseCsv(readFileSync(new URL('./fixtures/policy.csv', import.meta.url), 'utf8')).raw);
 const TODAY = '2026-12-22';
 const none = parseCsv('');
 const team = parseCsv(`Month,Emp ID,Emp Name,Emp Email,IS City,Manager Name,Manager Email,Manager Emp ID
