@@ -268,11 +268,13 @@ export function PolicyPage({ policy }: { policy: Policy }) {
             'Weekdays are Monday to Friday; Saturday and Sunday use the weekend slabs.',
             `${policy.segments.HQ.title}: ${routeCount(policy.segments.HQ.targetCombos.length)} unlocks the month's incentive.${policy.segments.HQ.targetCombos.some((c) => c.ecPct <= 0) ? ' A route with 0% EC is decided by the total target alone.' : ''}`,
             `${policy.segments.LQ.title}: the target route${policy.segments.LQ.minMonthlyMeetings != null ? ` and at least ${policy.segments.LQ.minMonthlyMeetings} meetings` : ''} unlock the month's incentive. The audit line is not applied.`,
-            'Daily, weekly, monthly and EC-visit money is paid only when the month is unlocked, as in the Nov final sheet. Bonus, manager incentive and arrears are paid on their own.',
+            'Daily, weekly, monthly and EC-visit money is paid only when the month is unlocked, as in the Nov final sheet. Bonus, ad hoc, manager incentive and arrears are paid on their own.',
+            'An EC target of 0 means there is no EC to hit: the total target alone unlocks the month.',
+            'Meetings tagged Offline are left out of the monthly total but count for daily and weekly slabs.',
             'Total target is meetings. If Metabase gives no "achieved" figure, meetings are counted from the daily data.',
-            'A weekly target belongs to the month its week starts in, unless the data says otherwise.',
-            `Managers are measured on all IS under them (direct and through other managers) and need ${policy.manager[0]?.op === '>' ? 'strictly more than' : 'at least'} ${policy.manager[0]?.threshold ?? 100}%.`,
-            'Segment (HQ or LQ) comes from the data. Until it arrives, everyone is shown as HQ and marked "assumed".',
+            'Weeks run Monday to Sunday. When a month has fewer weekly targets than calendar weeks, the shortest end piece joins the week next to it.',
+            `Managers are measured on all IS under them (direct and through other managers) and need ${policy.manager[0]?.op === '>' ? 'strictly more than' : 'at least'} ${policy.manager[0]?.threshold ?? 100}%. They are not paid slabs for their own meetings.`,
+            'Type (HQ, LQ, CP or Inc) comes from the targets. Inc uses the HQ rules. With no targets yet, the last known type is used, and after that HQ, marked "assumed".',
             'Past months are closed; the current month updates live as data syncs.',
           ].map((t) => (
             <li key={t} className="flex gap-3 rounded-2xl border border-white/8 bg-white/[0.02] p-3.5 text-sm text-ink">

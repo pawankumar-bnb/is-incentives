@@ -34,12 +34,16 @@ export interface MonthlyRow {
   bonus: number | null;
   /** Owed from earlier months. */
   arrears: number | null;
+  /** One-off amounts that are neither a contest bonus nor arrears. */
+  adhoc: number | null;
   /** When set, replaces the computed manager bonus. */
   managerIncentive: number | null;
 }
 
 export interface WeeklyRow {
   weekStart: Ymd;
+  /** Last day of the week; 7 days from the start when the data gives none. */
+  weekEnd: Ymd;
   month: Ym;
   target: number | null;
   achieved: number | null;
@@ -53,6 +57,8 @@ export interface Store {
   monthly: Map<string, MonthlyRow>; // key `${ym}|${empId}`
   weekly: Map<string, WeeklyRow[]>;
   has: { meetings: boolean; monthly: boolean; weekly: boolean; ecVisits: boolean };
+  /** Months each kind of data covers, so one month's upload never makes another look like zero. */
+  months: { meetings: Set<Ym>; targets: Set<Ym>; weekly: Set<Ym>; ecVisits: Set<Ym> };
   dataMonths: Set<Ym>;
   warnings: string[];
 }
@@ -70,7 +76,8 @@ const lc = (s: string) => s.trim().toLowerCase();
 export function parseSegment(v: string): SegmentKey | null {
   const s = v.trim().toUpperCase();
   if (!s) return null;
-  if (s.startsWith('HQ') || s.includes('HIGH')) return 'HQ';
+  // INC (incoming calls) shares HQ's targets and slabs: "HQ/INC Targets and Incentives" in the Nov workbook.
+  if (s.startsWith('HQ') || s.startsWith('INC') || s.includes('HIGH')) return 'HQ';
   if (s.startsWith('LQ') || s.startsWith('CP') || s.includes('LOW')) return 'LQ';
   return null;
 }
@@ -160,6 +167,8 @@ export function buildStore(policy: Policy, t: Tables, today: Ymd): Store {
 
   const dataMonths = new Set<Ym>();
 
+  const months: Store['months'] = { meetings: new Set(), targets: new Set(), weekly: new Set(), ecVisits: new Set() };
+
   const daily = (tbl: Table, field: 'meetings' | 'ecVisits') => {
     const out = new Map<string, Map<Ymd, number>>();
     const hasCount = tbl.rows.some((r) => get(r, field) !== '');
@@ -172,6 +181,7 @@ export function buildStore(policy: Policy, t: Tables, today: Ymd): Store {
       const m = out.get(id) ?? new Map<Ymd, number>();
       m.set(d, (m.get(d) ?? 0) + n);
       out.set(id, m);
+      months[field].add(ymOf(d));
       dataMonths.add(ymOf(d));
     }
     return out;
@@ -189,6 +199,7 @@ export function buildStore(policy: Policy, t: Tables, today: Ymd): Store {
     dataMonths.add(ym);
     const label = get(r, 'segment');
     if (label && !parseSegment(label)) oddTypes.set(label, (oddTypes.get(label) ?? 0) + 1);
+    if (num(get(r, 'totalTarget')) != null) months.targets.add(ym);
     monthly.set(`${ym}|${id}`, {
       segment: parseSegment(label),
       segmentLabel: label,
@@ -198,6 +209,7 @@ export function buildStore(policy: Policy, t: Tables, today: Ymd): Store {
       ecAchieved: num(get(r, 'ecAchieved')),
       bonus: num(get(r, 'bonus')),
       arrears: num(get(r, 'arrears')),
+      adhoc: num(get(r, 'adhoc')),
       managerIncentive: num(get(r, 'managerIncentive')),
     });
   }
@@ -212,8 +224,9 @@ export function buildStore(policy: Policy, t: Tables, today: Ymd): Store {
     if (!id || !ws) continue;
     const ym = parseMonth(get(r, 'month'), today) ?? ymOf(ws);
     dataMonths.add(ym);
+    months.weekly.add(ym);
     const list = weekly.get(id) ?? [];
-    list.push({ weekStart: ws, month: ym, target: num(get(r, 'weeklyTarget')), achieved: num(get(r, 'weeklyAchieved')) });
+    list.push({ weekStart: ws, weekEnd: parseDate(get(r, 'weekEnd')) ?? addDays(ws, 6), month: ym, target: num(get(r, 'weeklyTarget')), achieved: num(get(r, 'weeklyAchieved')) });
     weekly.set(id, list);
   }
   for (const list of weekly.values()) list.sort((a, b) => a.weekStart.localeCompare(b.weekStart));
@@ -236,9 +249,20 @@ export function buildStore(policy: Policy, t: Tables, today: Ymd): Store {
       weekly: t.weekly.rows.length > 0,
       ecVisits: t.ecVisits.rows.length > 0,
     },
+    months,
     dataMonths,
     warnings,
   };
+}
+
+/** The person's type in the nearest earlier month that has one (targets often arrive after the meetings). */
+function earlierType(store: Store, empId: string, ym: Ym): { segment: SegmentKey; label: string; from: Ym } | null {
+  const months = [...store.months.targets].filter((m) => m < ym).sort().reverse();
+  for (const m of months) {
+    const r = store.monthly.get(`${m}|${empId}`);
+    if (r?.segment) return { segment: r.segment, label: r.segmentLabel, from: m };
+  }
+  return null;
 }
 
 /** The team mapping for a month; falls back to the nearest month that has one. */
@@ -332,8 +356,12 @@ export interface Result {
   ym: Ym;
   isCurrent: boolean;
   isManager: boolean;
+  /** Has people reporting to them: paid the manager incentive, not the IS slabs. */
+  leadsTeam: boolean;
   segment: SegmentKey;
   segmentAssumed: boolean;
+  /** Set when the type is carried over from an earlier month. */
+  segmentFrom: Ym | null;
   /** Type as written in the data, or '' when none was given. */
   segmentLabel: string;
   /** Has any meetings, targets, weekly rows or visits this month. */
@@ -362,6 +390,7 @@ export interface Result {
   ecAmount: number;
   bonus: number;
   arrears: number;
+  adhoc: number;
   manager: ManagerResult | null;
   total: number;
   /** Slab money waiting on the unlock (pending) … */
@@ -392,7 +421,12 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
   const { policy } = store;
   const isCurrent = ym === ymOf(today);
   const mRow = store.monthly.get(`${ym}|${person.empId}`);
-  const segRaw = mRow?.segment ?? person.segment;
+  const carried = mRow?.segment || person.segment ? null : earlierType(store, person.empId, ym);
+  const segRaw = mRow?.segment ?? person.segment ?? carried?.segment ?? null;
+  // As in the Nov final sheet, a manager's own meetings earn no slab money.
+  const { direct, all } = reportsOf(people, person.empId);
+  const leadsTeam = direct.length > 0;
+  const hasMeetings = store.months.meetings.has(ym);
   const segment: SegmentKey = segRaw ?? 'HQ';
   const rules = policy.segments[segment];
   const meetMap = store.meetings.get(person.empId);
@@ -404,17 +438,17 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
   const days: DayResult[] = monthDays(ym).map((date) => {
     const weekend = isWeekend(date);
     const future = date > today;
-    const count = store.has.meetings && !future ? meetMap?.get(date) ?? 0 : null;
-    const slab = count == null ? null : bestSlab(weekend ? rules.weekend : rules.weekday, count);
+    const count = hasMeetings && !future ? meetMap?.get(date) ?? 0 : null;
+    const slab = count == null || leadsTeam ? null : bestSlab(weekend ? rules.weekend : rules.weekday, count);
     return { date, count, weekend, future, slab, amount: slab?.amount ?? 0 };
   });
   const dailyPotential = days.reduce((s, d) => s + d.amount, 0);
-  const meetingsInMonth = store.has.meetings ? sumMap(meetMap, first, last) : null;
+  const meetingsInMonth = hasMeetings ? sumMap(meetMap, first, last) : null;
 
   // ── Monthly target & EC ──
   const totalTarget = mRow?.totalTarget ?? null;
   const totalAchieved = mRow?.totalAchieved ?? meetingsInMonth;
-  const ecVisitsSum = store.has.ecVisits ? sumMap(ecMap, first, last) : null;
+  const ecVisitsSum = store.months.ecVisits.has(ym) ? sumMap(ecMap, first, last) : null;
   const ecTarget = mRow?.ecTarget ?? null;
   const ecAchieved = mRow?.ecAchieved ?? ecVisitsSum;
   const totalPct = ratio(totalAchieved, totalTarget);
@@ -423,13 +457,14 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
   // ── Unlock: the month's targets gate daily, weekly, monthly and EC money ──
   const checks: Check[] = rules.targetCombos.map((c, i) => {
     // A route with a 0% EC requirement is decided by the total target alone, even with no EC data.
-    const needsEc = c.ecPct > 0;
+    // Same when the person's EC target is 0 (Chennai in Nov): there is no EC to hit.
+    const needsEc = c.ecPct > 0 && ecTarget !== 0;
     const met: Tri = totalPct == null || (needsEc && ecPct == null) ? null : totalPct >= c.totalPct && (!needsEc || ecPct! >= c.ecPct);
     const you = totalPct == null ? '' : `You: ${Math.floor(totalPct)}% total${ecPct == null ? '' : ` · ${Math.floor(ecPct)}% EC`}`;
     return {
       id: `combo${i}`,
       kind: 'combo',
-      label: needsEc ? `${c.totalPct}% total target + ${c.ecPct}% EC target` : `${c.totalPct}% total target (no EC needed)`,
+      label: needsEc ? `${c.totalPct}% total target + ${c.ecPct}% EC target` : `${c.totalPct}% total target (${c.ecPct > 0 ? 'no EC target set' : 'no EC needed'})`,
       met,
       detail: met == null ? 'Waiting for targets' : you,
     };
@@ -455,45 +490,46 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
   // ── Monthly target slab ──
   const monthlySlab = bestSlab(policy.monthly, totalPct);
   const monthlyNext = nextSlab(policy.monthly, totalPct);
-  const monthlyPotential = monthlySlab?.amount ?? 0;
+  const monthlyPotential = leadsTeam ? 0 : monthlySlab?.amount ?? 0;
   const monthlyAmount = paid ? monthlyPotential : 0;
 
   // ── Weekly target slabs ──
   const weeks: WeekResult[] = (store.weekly.get(person.empId) ?? [])
     .filter((w) => w.month === ym)
     .map((w) => {
-      const weekEnd = addDays(w.weekStart, 6);
-      const achieved = w.achieved ?? (store.has.meetings ? sumMap(meetMap, w.weekStart, weekEnd) : null);
+      const { weekEnd } = w;
+      const achieved = w.achieved ?? (hasMeetings ? sumMap(meetMap, w.weekStart, weekEnd) : null);
       const p = ratio(achieved, w.target);
       const slab = bestSlab(policy.weekly, p);
       return { weekStart: w.weekStart, weekEnd, target: w.target, achieved, pct: p, slab, amount: slab?.amount ?? 0, next: nextSlab(policy.weekly, p) };
     });
-  const weeklyPotential = weeks.reduce((s, w) => s + w.amount, 0);
+  const weeklyPotential = leadsTeam ? 0 : weeks.reduce((s, w) => s + w.amount, 0);
   const weeklyAmount = paid ? weeklyPotential : 0;
 
   // ── EC / office visits ──
   const ecVisits = ecVisitsSum != null && ecVisitsSum > 0 ? ecVisitsSum : mRow?.ecAchieved ?? ecVisitsSum;
-  const ecPotential = (ecVisits ?? 0) * policy.ecPerVisit;
+  const ecPotential = leadsTeam ? 0 : (ecVisits ?? 0) * policy.ecPerVisit;
   const ecAmount = paid ? ecPotential : 0;
 
   // ── Outside the slabs: bonus and arrears come straight from the data ──
   const bonus = mRow?.bonus ?? 0;
   const arrears = mRow?.arrears ?? 0;
+  const adhoc = mRow?.adhoc ?? 0;
 
   // ── Manager bonus ──
-  const { direct, all } = reportsOf(people, person.empId);
   let manager: ManagerResult | null = null;
   if (direct.length || mRow?.managerIncentive != null) {
     const members = all.map((m) => {
       const r = store.monthly.get(`${ym}|${m.empId}`);
       const tgt = r?.totalTarget ?? null;
-      const ach = r?.totalAchieved ?? (store.has.meetings ? sumMap(store.meetings.get(m.empId), first, last) : null);
+      const ach = r?.totalAchieved ?? (hasMeetings ? sumMap(store.meetings.get(m.empId), first, last) : null);
       return { person: m, target: tgt, achieved: ach, pct: ratio(ach, tgt) };
     });
-    const ownRow = mRow?.totalTarget != null;
     // Managers are measured on their IS (people with no reports of their own).
     const ics = members.filter((m) => !people.some((x) => x.managerId === m.person.empId && x.empId !== m.person.empId));
     const withTarget = ics.filter((m) => m.target != null);
+    // A manager's own target row can be their personal one (the KPI sheet), so the team's targets come first.
+    const ownRow = !withTarget.length && mRow?.totalTarget != null;
     const target = ownRow ? totalTarget : withTarget.length ? withTarget.reduce((s, m) => s + (m.target ?? 0), 0) : null;
     const achieved = ownRow ? totalAchieved : withTarget.length ? withTarget.reduce((s, m) => s + (m.achieved ?? 0), 0) : null;
     const p = ratio(achieved, target);
@@ -513,7 +549,7 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
     };
   }
 
-  const total = dailyEarned + weeklyAmount + monthlyAmount + ecAmount + bonus + arrears + (manager?.amount ?? 0);
+  const total = dailyEarned + weeklyAmount + monthlyAmount + ecAmount + bonus + arrears + adhoc + (manager?.amount ?? 0);
   const slabMoney = dailyPotential + weeklyPotential + monthlyPotential + ecPotential;
   const atStake = state === 'pending' ? slabMoney : 0;
   const locked = state === 'not_met' ? slabMoney : 0;
@@ -521,7 +557,7 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
 
   // ── What to do next (current month only) ──
   const nudges: Nudge[] = [];
-  const actsAsIS = !manager || (meetingsInMonth ?? 0) > 0 || totalTarget != null;
+  const actsAsIS = !leadsTeam;
   if (isCurrent && manager && manager.target && manager.achieved != null) {
     const nx = policy.manager.find((s) => !meets(s, manager!.pct ?? 0));
     if (nx) {
@@ -547,7 +583,7 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
       // Point at the route that is closest: fewest meetings plus EC visits still to do.
       const routes = rules.targetCombos.flatMap((c) => {
         const needT = Math.max(0, Math.ceil((c.totalPct * totalTarget) / 100 - totalAchieved));
-        if (c.ecPct <= 0) return [{ needT, needE: 0 }];
+        if (c.ecPct <= 0 || ecTarget === 0) return [{ needT, needE: 0 }];
         if (!ecTarget || ecAchieved == null) return [];
         return [{ needT, needE: Math.max(0, Math.ceil((c.ecPct * ecTarget) / 100 - ecAchieved)) }];
       });
@@ -566,10 +602,10 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
   nudges.sort((a, b) => b.gain - a.gain);
 
   const awaiting = {
-    meetings: !store.has.meetings,
-    targets: !store.has.monthly,
-    weekly: !store.has.weekly,
-    ecVisits: !store.has.ecVisits && !store.has.monthly,
+    meetings: !hasMeetings,
+    targets: !store.months.targets.has(ym),
+    weekly: !store.months.weekly.has(ym),
+    ecVisits: !store.months.ecVisits.has(ym) && !store.months.targets.has(ym),
     any: false,
     all: false,
   };
@@ -577,15 +613,15 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
   awaiting.all = awaiting.meetings && awaiting.targets && awaiting.weekly && awaiting.ecVisits;
 
   return {
-    person, ym, isCurrent, isManager: !!manager, segment, segmentAssumed: segRaw == null,
-    segmentLabel: mRow?.segmentLabel || person.segmentLabel, hasISData,
+    person, ym, isCurrent, isManager: !!manager, leadsTeam, segment, segmentAssumed: segRaw == null, segmentFrom: carried?.from ?? null,
+    segmentLabel: mRow?.segmentLabel || person.segmentLabel || carried?.label || '', hasISData,
     days, meetingsInMonth, dailyPotential, dailyEarned,
     eligibility: { state, checks },
     totalTarget, totalAchieved, totalPct, ecTarget, ecAchieved, ecPct,
     monthlySlab, monthlyNext, monthlyPotential, monthlyAmount,
     weeks, weeklyPotential, weeklyAmount,
     ecVisits, ecPotential, ecAmount,
-    bonus, arrears,
+    bonus, arrears, adhoc,
     manager,
     total, atStake, locked, nudges, awaiting,
   };

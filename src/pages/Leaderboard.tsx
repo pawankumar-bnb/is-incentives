@@ -16,19 +16,23 @@ const PODIUM = [
 
 export function Leaderboard({ results, month, onPick, awaiting }: { results: Result[]; month: Ym; onPick: (p: Person) => void; awaiting: boolean }) {
   const [city, setCity] = useState('All');
-  const [sort, setSort] = useState<Sort>('total');
   const [role, setRole] = useState<'IS' | 'Managers'>('IS');
+  // Before anyone is unlocked every incentive is ₹0, so rank by meetings until one is not.
+  const [picked, setSort] = useState<Sort | null>(null);
+  const earning = results.some((r) => r.total > 0);
+  const sort: Sort = picked ?? (earning || awaiting ? 'total' : 'meetings');
+  const val = (r: Result) => (sort === 'total' ? r.total : sort === 'meetings' ? r.meetingsInMonth ?? -1 : (r.isManager ? r.manager?.pct : r.totalPct) ?? -1);
+  const valText = (r: Result) => (sort === 'total' ? inr(r.total) : sort === 'meetings' ? `${r.meetingsInMonth ?? 0} meetings` : pctText(r.isManager ? r.manager?.pct ?? null : r.totalPct));
 
   const cities = useMemo(() => ['All', ...new Set(results.filter((r) => (role === 'Managers' ? r.isManager : !r.isManager)).map((r) => r.person.city || 'Other'))], [results, role]);
   const rows = useMemo(() => {
-    const val = (r: Result) => (sort === 'total' ? r.total : sort === 'meetings' ? r.meetingsInMonth ?? -1 : r.totalPct ?? -1);
     return results
       .filter((r) => (role === 'Managers' ? r.isManager : !r.isManager))
       .filter((r) => city === 'All' || (r.person.city || 'Other') === city)
       .sort((a, b) => val(b) - val(a) || a.person.name.localeCompare(b.person.name));
   }, [results, city, sort, role]);
   const max = Math.max(1, ...rows.map((r) => r.total));
-  const top = awaiting ? [] : rows.slice(0, 3);
+  const top = awaiting || !rows.slice(0, 3).every((r) => val(r) > 0) ? [] : rows.slice(0, 3);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
@@ -72,7 +76,7 @@ export function Leaderboard({ results, month, onPick, awaiting }: { results: Res
                     <Avatar person={r.person} size={p.place === 1 ? 72 : 56} />
                   </span>
                   <span className="max-w-[10rem] truncate text-sm font-semibold">{r.person.name}</span>
-                  <span className="num text-base font-bold sm:text-lg" style={{ color: p.color }}>{inr(r.total)}</span>
+                  <span className="num text-base font-bold sm:text-lg" style={{ color: p.color }}>{valText(r)}</span>
                 </motion.button>
                 <motion.div
                   className="relative w-full overflow-hidden rounded-t-3xl border border-b-0 border-white/10"

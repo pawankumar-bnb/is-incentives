@@ -7,8 +7,8 @@ const CONTRACT: Record<DatasetKey, { cols: string[]; note: string }> = {
   policy: { cols: ['(same layout as the policy sheet)'], note: 'Section rows (FOR HQ IS, FOR LQ/CP IS, FOR IS Managers, WEEKLY…, MONTHLY…) with slab text in column A, amount in column B and conditions in column D.' },
   team: { cols: ['Month', 'Emp ID', 'Emp Name', 'Emp Email', 'IS City', 'Manager Name', 'Manager Email', 'Manager Emp ID', 'Segment (optional: HQ / LQ)'], note: 'One row per person per month. A month with no rows reuses the nearest month.' },
   meetings: { cols: ['Date', 'Emp ID (or Emp Email)', 'Meetings'], note: 'One row per IS per day with a count, or one row per meeting with no count column (rows are counted).' },
-  monthly: { cols: ['Month', 'Emp ID', 'Type (HQ / LQ)', 'Total Target', 'Total Achieved (optional)', 'EC Target', 'EC Achieved (optional)', 'Bonus Incentive (optional)', 'Manager Incentive (optional override)', 'Arrears (optional)'], note: 'Achieved figures are counted from the daily data when left blank. Bonus and Arrears are added as given; Manager Incentive replaces the computed manager bonus.' },
-  weekly: { cols: ['Week Start', 'Emp ID', 'Weekly Target', 'Weekly Achieved (optional)', 'Month (optional)'], note: 'Achieved is counted from the 7 days starting on Week Start when left blank.' },
+  monthly: { cols: ['Month', 'Emp ID', 'Type (HQ / LQ)', 'Total Target', 'Total Achieved (optional)', 'EC Target', 'EC Achieved (optional)', 'Bonus Incentive (optional)', 'Manager Incentive (optional override)', 'Arrears (optional)', 'Ad Hoc Incentive (optional)'], note: 'Achieved figures are counted from the daily data when left blank. Bonus, Ad Hoc and Arrears are added as given; Manager Incentive replaces the computed manager bonus.' },
+  weekly: { cols: ['Week Start', 'Emp ID', 'Weekly Target', 'Weekly Achieved (optional)', 'Week End (optional)', 'Month (optional)'], note: 'Achieved is counted from Week Start to Week End when left blank. Week End is 7 days on when not given.' },
   ecVisits: { cols: ['Date', 'Emp ID', 'EC Visits'], note: 'One row per visit also works. Paid at the per-visit rate in the policy.' },
 };
 

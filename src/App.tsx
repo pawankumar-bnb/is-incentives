@@ -1,5 +1,5 @@
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { FlaskConical, Zap } from 'lucide-react';
+import { FlaskConical, UploadCloud, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Backdrop } from './components/Backdrop';
 import { Header } from './components/Header';
@@ -10,6 +10,7 @@ import { monthLabel, parseMonth, todayIST, ymOf, type Ym } from './lib/dates';
 import { demoTables } from './lib/demo';
 import { buildStore, compute, monthOptions, reportsOf, rosterFor, type Person } from './lib/engine';
 import { DEFAULT_POLICY, parsePolicy } from './lib/policy';
+import { applyUploads, useUploads } from './lib/uploads';
 import { useRoute, type Page } from './lib/route';
 import { DataPage } from './pages/DataPage';
 import { ExportPage } from './pages/Export';
@@ -17,6 +18,7 @@ import { Home } from './pages/Home';
 import { Leaderboard } from './pages/Leaderboard';
 import { Me } from './pages/Me';
 import { PolicyPage } from './pages/Policy';
+import { UploadPage } from './pages/Upload';
 
 const ME_KEY = 'is-incentives:me';
 const DEMO_KEY = 'is-incentives:demo';
@@ -60,11 +62,13 @@ export default function App() {
     return raw.length ? parsePolicy(raw) : DEFAULT_POLICY;
   }, [data]);
 
-  const realStore = useMemo(() => {
+  const uploads = useUploads();
+  const applied = useMemo(() => {
     if (!data) return null;
-    const t = data.tables;
-    return buildStore(policy, { team: t.team, meetings: t.meetings, monthly: t.monthly, weekly: t.weekly, ecVisits: t.ecVisits }, today);
-  }, [data, policy, today]);
+    const { team, meetings, monthly, weekly, ecVisits } = data.tables;
+    return applyUploads({ team, meetings, monthly, weekly, ecVisits }, { files: uploads.files, picks: uploads.picks }, today);
+  }, [data, uploads.files, uploads.picks, today]);
+  const realStore = useMemo(() => (applied ? buildStore(policy, applied.tables, today) : null), [applied, policy, today]);
 
   const programStart = data?.config.programStart ? parseMonth(data.config.programStart, today) : null;
   const months = useMemo(() => (realStore ? monthOptions(realStore, current, programStart) : [current]), [realStore, current, programStart]);
@@ -157,6 +161,12 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+      {!demo && uploads.files.length > 0 && route.page !== 'upload' && (
+        <div className="flex flex-wrap items-center justify-center gap-x-2 border-b border-violet/20 bg-violet/10 px-4 py-2 text-center text-sm text-[#c4b5fd]" role="status">
+          <UploadCloud size={15} aria-hidden /> Showing your uploaded files. Only this browser sees them.
+          <button type="button" onClick={() => nav('upload')} className="cursor-pointer font-semibold underline underline-offset-4">Manage files</button>
+        </div>
+      )}
 
       <main className="min-h-[70vh]">
         {error && (
@@ -187,7 +197,10 @@ export default function App() {
               )}
               {route.page === 'board' && <Leaderboard results={results} month={month} onPick={pick} awaiting={awaitingAll} />}
               {route.page === 'policy' && <PolicyPage policy={policy} />}
-              {route.page === 'export' && <ExportPage results={results} month={month} current={current} demo={demo} awaiting={awaitingAll} onPick={pick} />}
+              {route.page === 'export' && <ExportPage results={results} month={month} current={current} demo={demo} awaiting={awaitingAll} uploaded={!demo && uploads.files.length > 0} onPick={pick} onUpload={() => nav('upload')} />}
+              {route.page === 'upload' && applied && (
+                <UploadPage uploads={uploads} names={applied.names} team={data.tables.team} results={results} month={month} months={months} today={today} demo={demo} onDemoOff={() => setDemo(false)} onMonth={(m) => go({ page: 'upload', month: m })} onSheet={() => nav('export')} />
+              )}
               {route.page === 'data' && <DataPage statuses={data.statuses} meta={data.meta} loadedAt={data.loadedAt} warnings={[...policy.warnings, ...store.warnings]} demo={demo} />}
             </motion.div>
           </AnimatePresence>

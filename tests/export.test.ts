@@ -84,7 +84,7 @@ test('grand total row, file name and CSV layout', () => {
   assert.deepEqual(sheet.totalRow, ['Grand Total Amount', '', '', '', '', '', '', '₹6,200', '₹9,000', '₹8,000', '₹3,850', '₹2,300', '₹5,000', '₹1,600', '35,950.00']);
   // roster order, with the manager-only row (9004, listed before 9003) moved to the bottom
   assert.deepEqual(sheet.rows.map((r) => r.cells[0]), ['9001', '9002', '9003', '9005', '9004']);
-  const out = toCsv(sheet.rows, sheet.totalRow).split('\n');
+  const out = toCsv(sheet).split('\n');
   assert.equal(out.length, 1 + 5 + 1 + 1);
   assert.equal(out[6], ',,,,,,,,,,,,,,');
   assert.ok(out[7].startsWith('Grand Total Amount,'));

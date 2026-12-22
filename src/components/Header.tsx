@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
-import { BookOpenText, Database, FileDown, FlaskConical, RefreshCw, Search, Trophy, UserRound, Zap } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { BookOpenText, Database, FileDown, FlaskConical, RefreshCw, Search, Trophy, UploadCloud, UserRound, Zap } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { Ym } from '../lib/dates';
 import type { Page } from '../lib/route';
 import { MonthPicker } from './MonthPicker';
@@ -8,8 +8,9 @@ import { MonthPicker } from './MonthPicker';
 const NAV: { page: Page; label: string; icon: typeof Trophy }[] = [
   { page: 'me', label: 'My incentive', icon: UserRound },
   { page: 'board', label: 'Leaderboard', icon: Trophy },
-  { page: 'policy', label: 'Policy & maths', icon: BookOpenText },
-  { page: 'export', label: 'Export', icon: FileDown },
+  { page: 'policy', label: 'Policy', icon: BookOpenText },
+  { page: 'upload', label: 'Upload', icon: UploadCloud },
+  { page: 'export', label: 'Overall sheet', icon: FileDown },
   { page: 'data', label: 'Data', icon: Database },
 ];
 
@@ -46,6 +47,14 @@ export function Header({
   }, []);
   const nav = NAV.filter((n) => showBoard || n.page !== 'board');
   const activePage = page;
+
+  // On a phone the row of sections scrolls: keep the open one in sight.
+  const strip = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = strip.current;
+    const on = el?.querySelector<HTMLElement>('[aria-current=page]');
+    if (el && on) el.scrollTo({ left: on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2 });
+  }, [page]);
 
   return (
     <header className="sticky top-0 z-40 border-b border-white/6 bg-bg/70 backdrop-blur-xl">
@@ -90,7 +99,7 @@ export function Header({
             aria-label="Find a person (Ctrl K)"
           >
             <Search size={16} aria-hidden />
-            <span className="hidden md:inline">Find yourself</span>
+            <span className="hidden md:inline xl:hidden">Find yourself</span>
             <kbd className="hidden rounded-md border border-white/10 px-1.5 py-0.5 font-mono text-[10px] text-faint md:inline">⌘K</kbd>
           </button>
           <MonthPicker months={months} value={month} current={current} onChange={onMonth} />
@@ -98,7 +107,7 @@ export function Header({
       </div>
 
       <div className="mx-auto flex max-w-7xl items-center gap-2 px-4 pb-3 sm:px-6">
-        <nav className="scrollbar-none -mx-1 flex flex-1 items-center gap-1 overflow-x-auto px-1 xl:hidden" aria-label="Sections">
+        <nav ref={strip} className="scrollbar-none relative -mx-1 flex flex-1 items-center gap-1 overflow-x-auto px-1 xl:hidden" aria-label="Sections">
           {nav.map(({ page: p, label, icon: Icon }) => (
             <button
               key={p}

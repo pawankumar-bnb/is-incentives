@@ -18,6 +18,7 @@ const PARTS = [
   { key: 'bonus', label: 'Bonus', color: '#38bdf8' },
   { key: 'manager', label: 'Manager bonus', color: '#f472d0' },
   { key: 'arrears', label: 'Arrears', color: '#fb7185' },
+  { key: 'adhoc', label: 'Ad hoc', color: '#a3e635' },
 ] as const;
 
 function GatedNote({ r, potential, earned }: { r: Result; potential: number; earned: number }) {
@@ -33,10 +34,10 @@ function TotalCard({ r, policy }: { r: Result; policy: Policy }) {
   const reduce = useReducedMotion();
   const fired = useRef('');
   const values: Record<string, number> = {
-    daily: r.dailyEarned, weekly: r.weeklyAmount, monthly: r.monthlyAmount, ec: r.ecAmount, bonus: r.bonus, manager: r.manager?.amount ?? 0, arrears: r.arrears,
+    daily: r.dailyEarned, weekly: r.weeklyAmount, monthly: r.monthlyAmount, ec: r.ecAmount, bonus: r.bonus, manager: r.manager?.amount ?? 0, arrears: r.arrears, adhoc: r.adhoc,
   };
   const potentials: Record<string, number> = { daily: r.dailyPotential, weekly: r.weeklyPotential, monthly: r.monthlyPotential, ec: r.ecPotential };
-  const parts = PARTS.filter((p) => (p.key === 'manager' ? !!r.manager : p.key === 'bonus' || p.key === 'arrears' ? values[p.key] !== 0 : true));
+  const parts = PARTS.filter((p) => (p.key === 'manager' ? !!r.manager : p.key === 'bonus' || p.key === 'arrears' || p.key === 'adhoc' ? values[p.key] !== 0 : true));
   const key = `${r.person.empId}|${r.ym}|${r.total}`;
 
   useEffect(() => {
@@ -68,10 +69,11 @@ function TotalCard({ r, policy }: { r: Result; policy: Policy }) {
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             {r.isManager ? <Chip tone="amber"><Crown size={12} aria-hidden /> IS Manager</Chip> : null}
-            {(!r.isManager || (r.meetingsInMonth ?? 0) > 0) && (
+            {!r.leadsTeam && (
               <Chip tone="violet">
                 <Building2 size={12} aria-hidden /> {policy.segments[r.segment].title}
                 {r.segmentAssumed && <span className="font-normal opacity-80">· assumed</span>}
+                {r.segmentFrom && <span className="font-normal opacity-80">· as in {monthLabel(r.segmentFrom, 'short')}</span>}
               </Chip>
             )}
             {r.isCurrent ? <Chip tone="lime"><Flame size={12} aria-hidden /> Live month</Chip> : <Chip>Closed month</Chip>}
@@ -161,7 +163,7 @@ function GateCard({ r, policy }: { r: Result; policy: Policy }) {
         </motion.div>
       </div>
       <p className="mt-3 text-sm text-muted">
-        Daily, weekly, monthly and EC money ({policy.segments[r.segment].title}) is paid only when the month's targets are hit. Bonus and arrears are paid either way.
+        Daily, weekly, monthly and EC money ({policy.segments[r.segment].title}) is paid only when the month's targets are hit. Bonus, ad hoc and arrears are paid either way.
       </p>
       <p className="mt-5 text-[11px] font-semibold uppercase tracking-widest text-faint">Hit any one</p>
       <ul className="mt-2 space-y-2">
@@ -418,7 +420,7 @@ function ManagerCard({ r, policy, onPick }: { r: Result; policy: Policy; onPick:
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-display text-xl font-bold">Your team · {m.teamSize}</h2>
-            <span className="text-xs text-muted">{m.overridden ? 'Amount set in the Metabase data' : m.source === 'own-row' ? 'Team target from your own Metabase row' : 'Rolled up from your IS (direct and indirect)'}</span>
+            <span className="text-xs text-muted">{m.overridden ? 'Amount set in the data' : m.source === 'own-row' ? 'Team target from your own row' : 'Rolled up from your IS (direct and indirect)'}</span>
           </div>
           {m.pct == null && <Awaiting what="Team targets" compact className="mt-4" />}
           <ul className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -470,7 +472,7 @@ function Nudges({ r }: { r: Result }) {
 }
 
 export function Me({ r, policy, onPick }: { r: Result; policy: Policy; onPick: (p: Person) => void; month: Ym }) {
-  const showIS = !r.isManager || (r.meetingsInMonth ?? 0) > 0 || r.totalTarget != null;
+  const showIS = !r.leadsTeam;
   const key = useMemo(() => `${r.person.empId}|${r.ym}`, [r.person.empId, r.ym]);
   return (
     <motion.div key={key} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4 }} className="mx-auto grid max-w-7xl gap-4 px-4 py-8 sm:px-6 lg:grid-cols-3">

@@ -8,7 +8,7 @@ Live site: https://pawankumar-bnb.github.io/is-incentives/
 
 The rules are read from `public/data/policy.csv` (the "IS Rolling Incentives" policy sheet, same layout). Change a number in the sheet and the site follows; no code change.
 
-**Month total = (daily meetings + weekly target + monthly target + EC visits, if unlocked) + bonus + manager incentive + arrears**
+**Month total = (daily meetings + weekly target + monthly target + EC visits, if unlocked) + bonus + ad hoc + manager incentive + arrears**
 
 | Part | Rule (Nov '26 policy) |
 |---|---|
@@ -20,13 +20,33 @@ The rules are read from `public/data/policy.csv` (the "IS Rolling Incentives" po
 | Monthly target | 100% → ₹3,000, 125% → ₹5,000, 150% → ₹10,000 |
 | EC / office visit | ₹350 per visit |
 | IS managers | Team above 100% of monthly target → ₹10,000 (a Manager Incentive figure in the data replaces this) |
-| Bonus, arrears | Taken as given from the monthly data |
+| Bonus, ad hoc, arrears | Taken as given from the data |
 
 The unlock gates daily, weekly, monthly and EC money together, as the Nov '26 final sheet does (under the unlock, those four show "-").
 
-## Export
+An EC target of 0 means there is no EC to hit. People of type *Inc* follow the HQ rules. Managers are paid the manager incentive, not slabs for their own meetings.
 
-**Export** in the header builds the month's *Final Amount Sheet*, one row per person, with the same 15 columns and number style as the Nov '26 sheet (EMP Code … Total Incentives, then a Grand Total Amount row). Download it as CSV, or copy it and paste into Google Sheets. Pick any month from the month dropdown; the current month exports month-to-date. `tests/export.test.ts` rebuilds five Nov '26 rows from raw data and checks them cell for cell.
+## Upload
+
+**Upload** in the header works out a month from CSVs, with no Metabase needed. Each file is one tab, downloaded as CSV:
+
+| File | What it needs |
+|---|---|
+| Pipeline sheet | One row per meeting: IS (or Mail ID) and the meeting date. Meeting type marks EC / office visits; status and TAGGING are used when present |
+| Ad hoc incentive | Name (or email / Emp ID) and Amount. Optional Category: *Manager* or *Arrears* sends the amount to that column. Optional Month |
+| Bonus incentive | The contest tab: Team Members, Mail, Amount. Several files add up |
+| Targets | The KPI tab: Type, Month Target (F2F), Month Target (EC / Office Visit), Month Total Target, W1–W5 Total Target. Without it nobody can be unlocked |
+
+- Title rows and side tables are skipped, and the date order (12/1 or 1/12) is worked out from the whole column.
+- Names are matched by Emp ID, email, exact name, then closest name. A tie between two people is never guessed: it is listed to pick by hand, and the pick is remembered.
+- A newer pipeline file replaces the days it covers. The same bonus or ad hoc file uploaded again replaces the first.
+- Files stay in that browser (local storage). Only IS name, date, counts and amounts are kept, never customer names or CRNs. Other visitors do not see them.
+
+The code is in `src/lib/readers.ts`, `match.ts` and `uploads.ts`; `tests/uploads.test.ts` covers it.
+
+## Overall sheet (export)
+
+**Overall sheet** in the header builds the month's *Final Amount Sheet*, one row per person, with the same 15 columns and number style as the Nov '26 sheet (EMP Code … Total Incentives, then a Grand Total Amount row). Download it as CSV, or copy it and paste into Google Sheets. An *Ad Hoc Incentives* column is added only when someone has one. Until a month's targets are in, a switch shows what each person would get if targets are hit, and the file name says so. Pick any month from the month dropdown; the current month exports month-to-date. `tests/export.test.ts` rebuilds five Nov '26 rows from raw data and checks them cell for cell.
 
 Every ladder pays the highest step reached, never the steps added together. The full list of how ambiguous points are read is on the site under **Policy & maths → How the sheet is read**, and the engine is covered by tests in `tests/engine.test.ts`.
 
@@ -39,8 +59,8 @@ Six datasets, all listed in `public/data/sources.json`:
 | `policy` | `policy.csv` | Policy sheet layout |
 | `team` | `team.csv` | Month, Emp ID, Emp Name, Emp Email, IS City, Manager Name, Manager Email, Manager Emp ID, Segment *(optional, HQ / LQ)* |
 | `meetings` | `meetings.csv` | Date, Emp ID, Meetings *(or one row per meeting)* |
-| `monthly` | `monthly_targets.csv` | Month, Emp ID, Type, Total Target, Total Achieved*, EC Target, EC Achieved*, Bonus Incentive*, Manager Incentive*, Arrears* |
-| `weekly` | `weekly_targets.csv` | Week Start, Emp ID, Weekly Target, Weekly Achieved* |
+| `monthly` | `monthly_targets.csv` | Month, Emp ID, Type, Total Target, Total Achieved*, EC Target, EC Achieved*, Bonus Incentive*, Manager Incentive*, Arrears*, Ad Hoc Incentive* |
+| `weekly` | `weekly_targets.csv` | Week Start, Emp ID, Weekly Target, Weekly Achieved*, Week End* |
 | `ecVisits` | `ec_visits.csv` | Date, Emp ID, EC Visits *(or one row per visit)* |
 
 \* Optional: when blank, achieved figures are counted from the daily data. Column names are matched loosely (case, spaces and common alternatives such as `employee_id` or `email` all work), and rows can carry an email instead of an Emp ID.

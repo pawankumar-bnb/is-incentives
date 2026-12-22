@@ -1,28 +1,47 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, ClipboardCopy, Download, FileSpreadsheet, FlaskConical, Users } from 'lucide-react';
+import { Check, ClipboardCopy, Download, FileSpreadsheet, FlaskConical, Hourglass, UploadCloud, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { monthLabel, type Ym } from '../lib/dates';
 import type { Person, Result } from '../lib/engine';
-import { AMOUNT_COLUMNS, EXPORT_HEADERS, buildExport, downloadCsv, exportFileName, toCsv, toTsv } from '../lib/export';
+import { buildExport, downloadCsv, exportFileName, toCsv, toTsv } from '../lib/export';
 import { Awaiting, Card, Chip, Counter, Eyebrow, Kinetic, ease, inr } from '../components/ui';
 
-const COLORS = ['#c6ff3d', '#2dd4bf', '#8b5cf6', '#fbbf24', '#38bdf8', '#f472d0', '#fb7185'];
+const COLORS = ['#c6ff3d', '#2dd4bf', '#8b5cf6', '#fbbf24', '#38bdf8', '#f472d0', '#fb7185', '#a3e635'];
 
-export function ExportPage({ results, month, current, demo, awaiting, onPick }: {
+function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-white/8 bg-white/[0.03] p-3 text-sm focus-within:ring-2 focus-within:ring-lime">
+      <span>{label}</span>
+      <input type="checkbox" className="sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? 'bg-lime' : 'bg-white/15'}`} aria-hidden>
+        <motion.span className="absolute top-0.5 size-4 rounded-full bg-white" animate={{ left: checked ? 18 : 2 }} transition={{ type: 'spring', stiffness: 500, damping: 30 }} />
+      </span>
+    </label>
+  );
+}
+
+export function ExportPage({ results, month, current, demo, awaiting, uploaded, onPick, onUpload }: {
   results: Result[];
   month: Ym;
   current: Ym;
   demo: boolean;
   awaiting: boolean;
+  uploaded: boolean;
+  onUpload: () => void;
   onPick: (p: Person) => void;
 }) {
   const [onlyPaid, setOnlyPaid] = useState(false);
   const [done, setDone] = useState<'csv' | 'copy' | null>(null);
   const live = month === current;
-  const sheet = useMemo(() => buildExport(results, { onlyPaid }), [results, onlyPaid]);
-  const paidCount = useMemo(() => results.filter((r) => r.total > 0).length, [results]);
+  // With no targets at all nothing can unlock, so the sheet opens on what the meetings are worth.
+  const noTargets = results.length > 0 && results.every((r) => r.awaiting.targets);
+  const pending = results.some((r) => r.atStake > 0);
+  const [early, setEarly] = useState<boolean | null>(null);
+  const beforeTargets = pending && (early ?? noTargets);
+  const sheet = useMemo(() => buildExport(results, { onlyPaid, beforeTargets }), [results, onlyPaid, beforeTargets]);
+  const paidCount = sheet.rows.filter((r) => r.total > 0).length;
   const maxSum = Math.max(1, ...sheet.sums);
-  const fileName = exportFileName(month, { live, sample: demo });
+  const fileName = exportFileName(month, { live, sample: demo, beforeTargets });
 
   const flash = (k: 'csv' | 'copy') => {
     setDone(k);
@@ -35,12 +54,13 @@ export function ExportPage({ results, month, current, demo, awaiting, onPick }: 
         <div>
           <Eyebrow>Final amount sheet · {monthLabel(month)}</Eyebrow>
           <h1 className="mt-3 font-display text-[clamp(2.2rem,5.5vw,4rem)] font-black leading-[1.02] tracking-tight">
-            <Kinetic text="Export the" /> <Kinetic text="month." className="text-holo" delay={0.25} />
+            <Kinetic text="The overall" /> <Kinetic text="sheet." className="text-holo" delay={0.25} />
           </h1>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {live ? <Chip tone="lime">Month to date · updates live</Chip> : <Chip>Closed month</Chip>}
             {demo && <Chip tone="rose"><FlaskConical size={12} aria-hidden /> Sample numbers, not real</Chip>}
             <Chip tone="sky"><FileSpreadsheet size={12} aria-hidden /> Same columns as the final amount sheet</Chip>
+            {uploaded && <Chip tone="violet"><UploadCloud size={12} aria-hidden /> Includes your uploaded files</Chip>}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -49,7 +69,7 @@ export function ExportPage({ results, month, current, demo, awaiting, onPick }: 
             whileHover={{ y: -2 }}
             whileTap={{ scale: 0.96 }}
             onClick={() => {
-              downloadCsv(toCsv(sheet.rows, sheet.totalRow), fileName);
+              downloadCsv(toCsv(sheet), fileName);
               flash('csv');
             }}
             className="relative flex h-12 cursor-pointer items-center gap-2.5 overflow-hidden rounded-2xl bg-lime px-5 font-display text-sm font-bold text-bg shadow-[0_0_40px_-8px_rgba(198,255,61,0.8)]"
@@ -63,12 +83,15 @@ export function ExportPage({ results, month, current, demo, awaiting, onPick }: 
             </AnimatePresence>
             {done === 'csv' ? 'Downloaded' : 'Download CSV'}
           </motion.button>
+          <button type="button" onClick={onUpload} className="flex h-12 cursor-pointer items-center gap-2 rounded-2xl border border-white/12 bg-white/5 px-4 text-sm font-semibold text-ink hover:border-lime/40">
+            <UploadCloud size={17} aria-hidden /> Upload CSVs
+          </button>
           <motion.button
             type="button"
             whileHover={{ y: -2 }}
             whileTap={{ scale: 0.96 }}
             onClick={async () => {
-              await navigator.clipboard.writeText(toTsv(sheet.rows, sheet.totalRow));
+              await navigator.clipboard.writeText(toTsv(sheet));
               flash('copy');
             }}
             className="flex h-12 cursor-pointer items-center gap-2 rounded-2xl border border-white/12 bg-white/5 px-4 text-sm font-semibold text-ink hover:border-lime/40"
@@ -79,26 +102,31 @@ export function ExportPage({ results, month, current, demo, awaiting, onPick }: 
         </div>
       </div>
 
+      {pending && (
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber/25 bg-amber/[0.07] p-4 text-sm" role="status">
+          <Hourglass size={18} className="shrink-0 text-amber" aria-hidden />
+          <p className="min-w-0 flex-1 basis-72 text-ink">
+            {noTargets ? `Targets for ${monthLabel(month)} are not in yet, so nobody can be unlocked.` : 'Some people have no target yet, so they cannot be unlocked.'}{' '}
+            <span className="text-muted">{beforeTargets ? 'Their amounts below are what they would get if they hit target. Not final.' : 'Their daily and EC amounts show as "-".'}</span>
+          </p>
+          <div className="w-full sm:w-72"><Switch label="Show amounts before targets" checked={beforeTargets} onChange={setEarly} /></div>
+        </motion.div>
+      )}
+
       <div className="grid gap-4 lg:grid-cols-[1fr_2fr]">
         <Card className="p-6" aria-label="Grand total">
-          <Eyebrow>Grand total amount</Eyebrow>
+          <Eyebrow>{beforeTargets ? 'Grand total if targets are hit' : 'Grand total amount'}</Eyebrow>
           <Counter value={sheet.grand} className="text-money mt-3 block font-display text-5xl font-black tracking-tight" />
           <p className="mt-3 flex items-center gap-2 text-sm text-muted">
-            <Users size={15} aria-hidden /> {paidCount} of {results.length} people earn an incentive
+            <Users size={15} aria-hidden /> {paidCount} of {results.length} people {beforeTargets ? 'have an amount' : 'earn an incentive'}
           </p>
-          <label className="mt-6 flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-white/8 bg-white/[0.03] p-3 text-sm">
-            <span>Only people with an incentive</span>
-            <input type="checkbox" className="sr-only" checked={onlyPaid} onChange={(e) => setOnlyPaid(e.target.checked)} />
-            <span className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${onlyPaid ? 'bg-lime' : 'bg-white/15'}`} aria-hidden>
-              <motion.span className="absolute top-0.5 size-4 rounded-full bg-white" animate={{ left: onlyPaid ? 18 : 2 }} transition={{ type: 'spring', stiffness: 500, damping: 30 }} />
-            </span>
-          </label>
+          <div className="mt-6"><Switch label="Only people with an amount" checked={onlyPaid} onChange={setOnlyPaid} /></div>
           <p className="mt-3 truncate text-xs text-faint" title={fileName}>{fileName}</p>
         </Card>
         <Card className="p-6" delay={0.08} aria-label="Totals by component">
           <Eyebrow>By component</Eyebrow>
           <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-            {AMOUNT_COLUMNS.map((c, i) => (
+            {sheet.amountColumns.map((c, i) => (
               <li key={c}>
                 <div className="flex items-baseline justify-between text-sm">
                   <span className="text-muted">{c}</span>
@@ -120,7 +148,7 @@ export function ExportPage({ results, month, current, demo, awaiting, onPick }: 
           <table className="w-full min-w-[1400px] border-separate border-spacing-0 text-left text-sm">
             <thead className="sticky top-0 z-10">
               <tr>
-                {EXPORT_HEADERS.map((h, i) => (
+                {sheet.headers.map((h, i) => (
                   <th key={h} scope="col" className={`whitespace-nowrap border-b border-white/10 bg-[#0d0f18]/95 px-3 py-3 text-[11px] font-semibold uppercase tracking-wider text-faint backdrop-blur ${i >= 7 ? 'text-right' : ''}`}>
                     {h}
                   </th>
@@ -140,7 +168,7 @@ export function ExportPage({ results, month, current, demo, awaiting, onPick }: 
                   {row.cells.map((c, ci) => (
                     <td
                       key={ci}
-                      className={`whitespace-nowrap border-b border-white/5 px-3 py-2.5 ${ci >= 7 ? 'num text-right' : ''} ${ci === 0 || ci === 4 ? 'num' : ''} ${c === '-' ? 'text-faint' : ci === 14 ? 'font-bold text-lime' : ci === 2 ? 'font-semibold text-ink group-hover:text-lime' : 'text-muted'}`}
+                      className={`whitespace-nowrap border-b border-white/5 px-3 py-2.5 ${ci >= 7 ? 'num text-right' : ''} ${ci === 0 || ci === 4 ? 'num' : ''} ${c === '-' ? 'text-faint' : ci === row.cells.length - 1 ? 'font-bold text-lime' : ci === 2 ? 'font-semibold text-ink group-hover:text-lime' : 'text-muted'}`}
                     >
                       {c}
                     </td>
@@ -151,7 +179,7 @@ export function ExportPage({ results, month, current, demo, awaiting, onPick }: 
             <tfoot className="sticky bottom-0">
               <tr>
                 {sheet.totalRow.map((c, i) => (
-                  <td key={i} className={`whitespace-nowrap border-t border-lime/30 bg-[#11160a]/95 px-3 py-3 font-semibold backdrop-blur ${i >= 7 ? 'num text-right text-ink' : 'text-lime'} ${i === 14 ? 'text-lime' : ''}`}>
+                  <td key={i} className={`whitespace-nowrap border-t border-lime/30 bg-[#11160a]/95 px-3 py-3 font-semibold backdrop-blur ${i >= 7 ? 'num text-right text-ink' : 'text-lime'} ${i === sheet.totalRow.length - 1 ? 'text-lime' : ''}`}>
                     {c}
                   </td>
                 ))}
@@ -162,7 +190,7 @@ export function ExportPage({ results, month, current, demo, awaiting, onPick }: 
       </Card>
       <p className="text-xs text-faint">
         "-" means not paid or not applicable (targets not unlocked, no activity, or not a manager); "₹0" means unlocked but nothing earned.
-        Bonus, Manager overrides and Arrears come straight from the monthly Metabase data. Click a row to open that person. Grand total {inr(sheet.grand)}.
+        Bonus, ad hoc, arrears and any manager amount given in the data are taken as they are. Click a row to open that person. Grand total {inr(sheet.grand)}.
       </p>
     </div>
   );
