@@ -146,3 +146,10 @@ test('wrong files say what is wrong', () => {
   assert.throws(() => readUpload('targets', PIPE, TODAY), ReadError);
   assert.throws(() => readUpload('bonus', 'PK\u0003\u0004zip', TODAY), /Excel workbook/);
 });
+
+test('days after the last data are "no data yet", not zero', () => {
+  const ravi = run(load([['pipeline', PIPE]])).of('9001'); // data ends on the 5th, today is the 22nd
+  assert.equal(ravi.dataTill, '2026-12-05');
+  assert.deepEqual([ravi.days[3].count, ravi.days[4].count, ravi.days[5].count], [0, 0, null]);
+  assert.ok(!ravi.nudges.some((n) => n.text.includes('today')));
+});

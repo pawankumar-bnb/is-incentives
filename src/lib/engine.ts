@@ -60,6 +60,8 @@ export interface Store {
   /** Months each kind of data covers, so one month's upload never makes another look like zero. */
   months: { meetings: Set<Ym>; targets: Set<Ym>; weekly: Set<Ym>; ecVisits: Set<Ym> };
   dataMonths: Set<Ym>;
+  /** Latest day anyone has a meeting. */
+  lastMeeting: Ymd | null;
   warnings: string[];
 }
 
@@ -251,6 +253,7 @@ export function buildStore(policy: Policy, t: Tables, today: Ymd): Store {
     },
     months,
     dataMonths,
+    lastMeeting: [...meetings.values()].flatMap((m) => [...m.keys()]).reduce<Ymd | null>((a, d) => (!a || d > a ? d : a), null),
     warnings,
   };
 }
@@ -355,6 +358,8 @@ export interface Result {
   person: Person;
   ym: Ym;
   isCurrent: boolean;
+  /** Live month only: last day with meetings, when that is before today. Later days are "no data yet", not zero. */
+  dataTill: Ymd | null;
   isManager: boolean;
   /** Has people reporting to them: paid the manager incentive, not the IS slabs. */
   leadsTeam: boolean;
@@ -420,6 +425,7 @@ const countFor = (s: Slab, target: number) => {
 export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people: Person[]): Result {
   const { policy } = store;
   const isCurrent = ym === ymOf(today);
+  const dataTill = isCurrent && store.lastMeeting && ymOf(store.lastMeeting) === ym && store.lastMeeting < today ? store.lastMeeting : null;
   const mRow = store.monthly.get(`${ym}|${person.empId}`);
   const carried = mRow?.segment || person.segment ? null : earlierType(store, person.empId, ym);
   const segRaw = mRow?.segment ?? person.segment ?? carried?.segment ?? null;
@@ -438,7 +444,7 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
   const days: DayResult[] = monthDays(ym).map((date) => {
     const weekend = isWeekend(date);
     const future = date > today;
-    const count = hasMeetings && !future ? meetMap?.get(date) ?? 0 : null;
+    const count = hasMeetings && !future && !(dataTill && date > dataTill) ? meetMap?.get(date) ?? 0 : null;
     const slab = count == null || leadsTeam ? null : bestSlab(weekend ? rules.weekend : rules.weekday, count);
     return { date, count, weekend, future, slab, amount: slab?.amount ?? 0 };
   });
@@ -613,7 +619,7 @@ export function compute(store: Store, person: Person, ym: Ym, today: Ymd, people
   awaiting.all = awaiting.meetings && awaiting.targets && awaiting.weekly && awaiting.ecVisits;
 
   return {
-    person, ym, isCurrent, isManager: !!manager, leadsTeam, segment, segmentAssumed: segRaw == null, segmentFrom: carried?.from ?? null,
+    person, ym, isCurrent, dataTill, isManager: !!manager, leadsTeam, segment, segmentAssumed: segRaw == null, segmentFrom: carried?.from ?? null,
     segmentLabel: mRow?.segmentLabel || person.segmentLabel || carried?.label || '', hasISData,
     days, meetingsInMonth, dailyPotential, dailyEarned,
     eligibility: { state, checks },

@@ -82,7 +82,7 @@ function TotalCard({ r, policy }: { r: Result; policy: Policy }) {
       </div>
 
       <div className="relative mt-8">
-        <Eyebrow>{monthLabel(r.ym)} incentive {r.isCurrent ? 'so far' : ''}</Eyebrow>
+        <Eyebrow>{monthLabel(r.ym)} incentive {r.isCurrent ? 'so far' : ''}{r.dataTill ? ` · till ${dayLabel(r.dataTill)}` : ''}</Eyebrow>
         <div className="mt-2 flex flex-wrap items-end gap-x-5 gap-y-2">
           <Counter value={r.total} className="font-display text-[clamp(3rem,9vw,6.2rem)] font-black leading-none tracking-tight text-money" />
           {r.atStake > 0 && (
@@ -211,7 +211,7 @@ function Heatmap({ r, policy }: { r: Result; policy: Policy }) {
     <Card className="p-6 lg:col-span-2" delay={0.12} aria-label="Daily meetings">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <Eyebrow>Daily meetings · {monthLabel(r.ym)}</Eyebrow>
+          <Eyebrow>Daily meetings · {monthLabel(r.ym)}{r.dataTill ? ` · counted till ${dayLabel(r.dataTill)}` : ''}</Eyebrow>
           <h2 className="mt-2 font-display text-xl font-bold">
             {r.meetingsInMonth == null ? 'Day-by-day slabs' : <><Counter value={r.meetingsInMonth} format={(n) => String(Math.round(n))} /> meetings · <span className="text-lime"><Counter value={r.dailyPotential} /></span> in slabs</>}
           </h2>

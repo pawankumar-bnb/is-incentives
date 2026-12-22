@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ClipboardCopy, Download, FileSpreadsheet, FlaskConical, Hourglass, UploadCloud, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { monthLabel, type Ym } from '../lib/dates';
+import { dayLabel, monthLabel, type Ym } from '../lib/dates';
 import type { Person, Result } from '../lib/engine';
 import { buildExport, downloadCsv, exportFileName, toCsv, toTsv } from '../lib/export';
 import { Awaiting, Card, Chip, Counter, Eyebrow, Kinetic, ease, inr } from '../components/ui';
@@ -33,6 +33,7 @@ export function ExportPage({ results, month, current, demo, awaiting, uploaded, 
   const [onlyPaid, setOnlyPaid] = useState(false);
   const [done, setDone] = useState<'csv' | 'copy' | null>(null);
   const live = month === current;
+  const till = results[0]?.dataTill;
   // With no targets at all nothing can unlock, so the sheet opens on what the meetings are worth.
   const noTargets = results.length > 0 && results.every((r) => r.awaiting.targets);
   const pending = results.some((r) => r.atStake > 0);
@@ -57,7 +58,7 @@ export function ExportPage({ results, month, current, demo, awaiting, uploaded, 
             <Kinetic text="The overall" /> <Kinetic text="sheet." className="text-holo" delay={0.25} />
           </h1>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            {live ? <Chip tone="lime">Month to date · updates live</Chip> : <Chip>Closed month</Chip>}
+            {live ? <Chip tone="lime">Month to date · {till ? `till ${dayLabel(till)}` : 'updates live'}</Chip> : <Chip>Closed month</Chip>}
             {demo && <Chip tone="rose"><FlaskConical size={12} aria-hidden /> Sample numbers, not real</Chip>}
             <Chip tone="sky"><FileSpreadsheet size={12} aria-hidden /> Same columns as the final amount sheet</Chip>
             {uploaded && <Chip tone="violet"><UploadCloud size={12} aria-hidden /> Includes your uploaded files</Chip>}
